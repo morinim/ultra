@@ -225,10 +225,26 @@ constexpr std::string_view monitor_js = R"JS(
       }
       subtitle.textContent = parts.join(" · ");
     },
-    getCipherState: () => ({
-      active: Boolean(data.live),
-      progress: 0
-    }),
+    getCipherState: () => {
+      if (!data.live) return { active: false, progress: 0 };
+      const total = getTotalRuns();
+      let steps = 0;
+      for (let r = 0; r < total; ++r) {
+        const dr = (data.dynamic_runs || [])[r];
+        const pr = (data.population_runs || [])[r];
+        const lr = (data.layers_runs || [])[r];
+        const dynSteps = dr && dr.xs && dr.xs.length
+          ? Math.max(dr.xs.length, (Number(dr.xs[dr.xs.length - 1]) || 0) + 1) : 0;
+        const popSteps = pr && pr.fit && pr.fit.length ? (Number(pr.generation) || 0) + 1 : 0;
+        const laySteps = lr && ((lr.heatmap && lr.heatmap.length) || (lr.age_mean && lr.age_mean.length))
+          ? (Number(lr.generation) || 0) + 1 : 0;
+        steps += Math.max(dynSteps, popSteps, laySteps);
+      }
+      return {
+        active: true,
+        progress: steps > 0 ? Math.min(0.95, steps / (steps + 20)) : 0
+      };
+    },
     getPanels: () => [
       { key: "dynamic", title: "DYNAMICS", available: data.has_dynamic, render: renderDynamic },
       { key: "population", title: "POPULATION", available: data.has_population, render: renderPopulation },

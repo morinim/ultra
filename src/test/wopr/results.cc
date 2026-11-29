@@ -495,6 +495,12 @@ TEST_CASE("HTML report serializes snapshot and escapes unsafe strings")
 
   CHECK(html.starts_with("<!DOCTYPE html>"));
   CHECK(html.contains(".panel[hidden] {\n  display: none;\n}"));
+  CHECK(html.contains("body.terminal::before {"));
+  CHECK(html.contains("body.terminal::after {\n  z-index: 10;"));
+  CHECK(html.contains(".terminal .chart-box, .terminal .subplot-chart {\n  position: relative;\n  z-index: 20;"));
+  CHECK(html.contains("@keyframes wopr-blink {"));
+  CHECK(html.contains(".terminal .brand button::after,"));
+  CHECK(html.contains(".terminal .theme-message::after {"));
   CHECK(payload.contains("\"name\":\"Measured\""));
   CHECK(payload.contains("\"name\":\"Pending\""));
   CHECK(payload.contains("\"name\":\"Zero\""));

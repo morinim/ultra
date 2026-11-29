@@ -25,10 +25,10 @@ globalThis.echarts = {
   }
 };
 
-function runMonitorHtml(name) {
+function runMonitorHtml(name, preserveStorage = false) {
   const parts = extractScripts(readHtml(htmlDir + "/" + name + ".html"), htmlDir);
   options.length = 0;
-  env.reset(false);
+  env.reset(preserveStorage);
   dataEl.textContent = parts.data;
   (0, eval)(parts.app);
 }
@@ -97,7 +97,7 @@ function runMonitorHtml(name) {
   assert(options[2].title.text.includes("Generation 1"), "select Latest must show Run 1 layer fit");
 }
 
-// 2. Live monitor HTML: spinning cipher (0 locked) & HOLD/P
+// 2. Live monitor HTML: progressive CPE1704TKS cipher locking, HOLD/P & completion payoff
 {
   runMonitorHtml("monitor_live");
   const ciphers = findAllByClass(ctrls, "wopr-cipher");
@@ -109,15 +109,50 @@ function runMonitorHtml(name) {
   dispatchDoc("keydown", { key: "p", target: body });
   assert(collectText(holds[0]).includes("HOLD"), "P shortcut must toggle monitor HOLD");
 
-  // Terminal theme shows cipher (0 locked) and switches monitor diagram colors
+  // Terminal theme shows cipher with progress-locked CPE1704TKS chars and switches monitor diagram colors
   assert(options[1].series[0].itemStyle.color === "#4aa8ff", "expected standard blue histogram");
   options.length = 0;
   themeButton.onclick();
   assert(!ciphers[0].hidden, "live monitor cipher must show in WOPR terminal mode");
   const locked = ciphers[0].children.filter((s) => s.classList.contains("locked")).length;
-  assert(locked === 0, "live monitor cipher must have 0 locked chars");
+  // monitor_live has 4 observed generation steps (2 in Run 0 + 2 in Run 1): floor((4 / 24) * 10) = 1
+  assert(locked === 1, "live monitor cipher must lock 1 char for 4 observed steps, got " + locked);
+  for (let i = 0; i < 10; ++i) {
+    const slot = ciphers[0].children[i];
+    if (slot.classList.contains("locked")) {
+      assert(slot.textContent === "CPE1704TKS"[i],
+        `locked slot ${i} must match CPE1704TKS, got ${slot.textContent}`);
+    }
+  }
   assert(options[0].series[1].itemStyle.color === "#ffd43b", "expected yellow dynamic line in terminal mode");
   assert(options[1].series[0].itemStyle.color === "#38c96c", "expected phosphor green histogram in terminal mode");
   themeButton.onclick();
   assert(ciphers[0].hidden, "live monitor cipher must hide when leaving WOPR terminal mode");
+
+  // Re-enter terminal mode, clear greeting toast, and transition to final monitor HTML
+  const origSetInterval = globalThis.setInterval;
+  const origClearInterval = globalThis.clearInterval;
+  const intervals = new Map();
+  let nextId = 1;
+  globalThis.setInterval = (cb) => { const id = nextId++; intervals.set(id, cb); return id; };
+  globalThis.clearInterval = (id) => intervals.delete(id);
+
+  themeButton.onclick();
+  const key = "wopr-monitor:/monitor-test.html";
+  const st = JSON.parse(env.storage.getItem(key));
+  st.themeMsg = null;
+  env.storage.setItem(key, JSON.stringify(st));
+  intervals.clear();
+  runMonitorHtml("monitor_final", true);
+  const acceptedMsg = findAllByClass(body, "theme-message").slice(-1)[0];
+  assert(acceptedMsg && !acceptedMsg.hidden && acceptedMsg.textContent === "L",
+    "completing live monitor in terminal mode must begin teletype reveal of LAUNCH CODE ACCEPTED");
+  while (intervals.size > 0) {
+    for (const cb of Array.from(intervals.values())) cb();
+  }
+  assert(acceptedMsg.textContent === "LAUNCH CODE ACCEPTED",
+    "completing live monitor in terminal mode must reveal LAUNCH CODE ACCEPTED");
+
+  globalThis.setInterval = origSetInterval;
+  globalThis.clearInterval = origClearInterval;
 }

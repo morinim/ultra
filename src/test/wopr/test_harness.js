@@ -57,6 +57,7 @@ function makeEl(tag, id, elems) {
     textContent: "",
     type: "",
     value: "",
+    focus() { document.activeElement = this; },
     checked: false,
     hidden: false,
     style: {},
@@ -197,6 +198,7 @@ function createTestEnv(pathname) {
     copiedTexts,
     dispatchDoc(ev, arg) { for (const fn of (docListeners[ev] || [])) fn(arg); },
     reset(preserveStorage = false) {
+      document.activeElement = body;
       dash.innerHTML = "";
       ctrls.innerHTML = "";
       subtitle.innerHTML = "";

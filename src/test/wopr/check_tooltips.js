@@ -190,6 +190,13 @@ for (const name of ["tpr_done20", "tpr_done21"]) {
   const lockedCount = ciphers[0].children.filter((s) => s.classList.contains("locked")).length;
   // bad: failed (10/10) + nohit: 5/10 => 15/20 => floor(0.75 * 10) = 7 locked
   assert(lockedCount === 7, "expected 7 locked cipher chars, got " + lockedCount);
+  for (let i = 0; i < 10; ++i) {
+    const slot = ciphers[0].children[i];
+    if (slot.classList.contains("locked")) {
+      assert(slot.textContent === "CPE1704TKS"[i],
+        `locked slot ${i} must match CPE1704TKS, got ${slot.textContent}`);
+    }
+  }
   themeButton.onclick();
   assert(ciphers[0].hidden, "cipher must hide again when leaving WOPR terminal mode");
 
@@ -226,20 +233,97 @@ for (const name of ["tpr_done20", "tpr_done21"]) {
   themeButton.onclick();
   assert(findAllByClass(ctrls, "wopr-cipher").length === 0,
     "queued-only live report must stay without cipher even in terminal mode");
+
+  // Transition from active live cipher (in terminal mode) to finished report flashes LAUNCH CODE ACCEPTED
+  {
+    const origSetInterval = globalThis.setInterval;
+    const origClearInterval = globalThis.clearInterval;
+    const intervals = new Map();
+    let nextId = 1;
+    globalThis.setInterval = (cb) => { const id = nextId++; intervals.set(id, cb); return id; };
+    globalThis.clearInterval = (id) => intervals.delete(id);
+
+    runHtml("live_ui");
+    themeButton.onclick();
+    const key = "wopr-results:/tooltip-test.html";
+    const st = JSON.parse(env.storage.getItem(key));
+    st.themeMsg = null;
+    env.storage.setItem(key, JSON.stringify(st));
+    intervals.clear();
+    runHtml("runs_no_ref", true);
+    const acceptedMsg = findAllByClass(body, "theme-message").slice(-1)[0];
+    assert(acceptedMsg && !acceptedMsg.hidden && acceptedMsg.textContent === "L",
+      "completing live cipher in terminal mode must begin teletype reveal of LAUNCH CODE ACCEPTED");
+    while (intervals.size > 0) {
+      for (const cb of Array.from(intervals.values())) cb();
+    }
+    assert(acceptedMsg.textContent === "LAUNCH CODE ACCEPTED",
+      "completing live cipher in terminal mode must reveal LAUNCH CODE ACCEPTED");
+
+    // Subsequent reload must not re-flash LAUNCH CODE ACCEPTED
+    {
+      const s2 = JSON.parse(env.storage.getItem(key));
+      s2.themeMsg = null;
+      env.storage.setItem(key, JSON.stringify(s2));
+    }
+    runHtml("runs_no_ref", true);
+    const nextMsg = findAllByClass(body, "theme-message").slice(-1)[0];
+    assert(nextMsg.hidden, "subsequent reload after completion must not re-flash LAUNCH CODE ACCEPTED");
+
+    globalThis.setInterval = origSetInterval;
+    globalThis.clearInterval = origClearInterval;
+  }
 }
 
-// 5. Theme toggle toast quotes & persistence across reload
+// Completion during a greeting must wait, including across another refresh.
+{
+  const originalSetTimeout = globalThis.setTimeout;
+  const timers = [];
+  globalThis.setTimeout = (callback) => { timers.push(callback); return timers.length; };
+  runHtml("live_ui");
+  themeButton.onclick();
+  runHtml("runs_no_ref", true);
+  let message = findAllByClass(body, "theme-message").slice(-1)[0];
+  assert(message.textContent === "GREETINGS PROFESSOR FALKEN",
+    "completion must preserve the active greeting");
+  runHtml("runs_no_ref", true);
+  message = findAllByClass(body, "theme-message").slice(-1)[0];
+  timers.pop()();
+  assert(!message.hidden && message.textContent === "L",
+    "pending completion must appear after the greeting expires across refreshes");
+  timers.pop()();
+  assert(message.hidden, "completion message must expire");
+  runHtml("runs_no_ref", true);
+  assert(findAllByClass(body, "theme-message").slice(-1)[0].hidden,
+    "queued completion must only appear once");
+  globalThis.setTimeout = originalSetTimeout;
+}
+
+// 5. Theme toggle toast quotes, teletype reveal & persistence across reload
 {
   const originalSetTimeout = globalThis.setTimeout;
   const originalClearTimeout = globalThis.clearTimeout;
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
   const timers = new Map();
+  const intervals = new Map();
   let nextTimer = 1;
+  let nextInterval = 1;
   globalThis.setTimeout = (callback, delay) => {
     const id = nextTimer++;
     timers.set(id, { callback, delay });
     return id;
   };
   globalThis.clearTimeout = (id) => timers.delete(id);
+  globalThis.setInterval = (callback, delay) => {
+    const id = nextInterval++;
+    intervals.set(id, { callback, delay });
+    return id;
+  };
+  globalThis.clearInterval = (id) => intervals.delete(id);
+  const drainTyping = (id) => {
+    while (intervals.has(id)) intervals.get(id).callback();
+  };
   runHtml("sr_default");
   const message = findAllByClass(body, "theme-message").slice(-1)[0];
   assert(message.hidden, "theme message must be hidden on page load");
@@ -249,16 +333,26 @@ for (const name of ["tpr_done20", "tpr_done21"]) {
   assert(themeButton.getAttribute("aria-pressed") === "false", "theme toggle must start unpressed");
   charts.length = 0;
   themeButton.onclick();
-  assert(!message.hidden && message.textContent === "GREETINGS PROFESSOR FALKEN",
-    "activation must show the greeting");
+  assert(!message.hidden && message.textContent === "G",
+    "activation must begin teletype reveal of greeting, got " + JSON.stringify(message.textContent));
+  const greetingTypeId = nextInterval - 1;
+  assert(intervals.has(greetingTypeId), "activation must start a typing interval");
+  drainTyping(greetingTypeId);
+  assert(message.textContent === "GREETINGS PROFESSOR FALKEN",
+    "activation must complete the greeting");
+  assert(!intervals.has(greetingTypeId), "typing interval must stop once greeting finishes");
   assert(charts[0].getOption().series[0].itemStyle.color === "#38c96c",
     "WOPR terminal theme must use phosphor green bar color");
   assert(charts[1].getOption().series[0].itemStyle.color === "#38c96c",
     "WOPR terminal theme must use phosphor green success-rate bar color");
   const greetingTimer = nextTimer - 1;
   themeButton.onclick();
-  assert(!message.hidden && message.textContent === "THE ONLY WINNING MOVE IS NOT TO PLAY",
-    "deactivation must show the farewell");
+  assert(!message.hidden && message.textContent === "T",
+    "deactivation must begin teletype reveal of farewell");
+  const farewellTypeId = nextInterval - 1;
+  drainTyping(farewellTypeId);
+  assert(message.textContent === "THE ONLY WINNING MOVE IS NOT TO PLAY",
+    "deactivation must complete the farewell");
   assert(!timers.has(greetingTimer), "switching themes must cancel the previous message timeout");
   const farewellTimer = timers.get(nextTimer - 1);
   assert(farewellTimer.delay === 4000, "theme message must last four seconds");
@@ -267,22 +361,163 @@ for (const name of ["tpr_done20", "tpr_done21"]) {
   themeButton.onclick();
   assert(body.classList.contains("terminal"), "clicking WOPR must enable the terminal theme");
   assert(themeButton.getAttribute("aria-pressed") === "true", "theme toggle must reflect the active theme");
+  let midTypeId = nextInterval - 1;
+  assert(intervals.has(midTypeId), "re-activation must start typing interval");
+  themeButton.onclick();
+  assert(!intervals.has(midTypeId), "toggling themes mid-typing must cancel the previous typing interval");
+  themeButton.onclick();
+  midTypeId = nextInterval - 1;
   runHtml("sr_default", true);
   assert(body.classList.contains("terminal"), "terminal theme must survive a refresh");
   const persistedMsg = findAllByClass(body, "theme-message").slice(-1)[0];
   assert(persistedMsg && !persistedMsg.hidden &&
     persistedMsg.textContent === "GREETINGS PROFESSOR FALKEN",
-    "active theme message must survive a refresh");
+    "active theme message must survive a refresh immediately without re-typing");
+  assert(nextInterval - 1 === midTypeId, "refresh restore must not start a typing interval");
   themeButton.onclick();
   assert(!body.classList.contains("terminal"), "clicking WOPR again must restore the standard theme");
   runHtml("sr_default", true);
   assert(!body.classList.contains("terminal"), "standard theme choice must survive a refresh");
   globalThis.setTimeout = originalSetTimeout;
   globalThis.clearTimeout = originalClearTimeout;
+  globalThis.setInterval = originalSetInterval;
+  globalThis.clearInterval = originalClearInterval;
 
   runHtml("fitness_single_run");
   charts.length = 0;
   themeButton.onclick();
   assert(charts[2].getOption().series.find((s) => s.name === "Current mean").itemStyle.color === "#ffd43b",
     "WOPR terminal theme must keep yellow error-bar color");
+}
+
+// 6. Hidden WOPR command console: triggers, movie commands, Tic-Tac-Toe & reload persistence
+{
+  const origSetInterval = globalThis.setInterval;
+  const origClearInterval = globalThis.clearInterval;
+  const intervals = new Map();
+  let nextId = 1;
+  globalThis.setInterval = (cb) => { const id = nextId++; intervals.set(id, cb); return id; };
+  globalThis.clearInterval = (id) => intervals.delete(id);
+
+  runHtml("sr_default");
+  const consoleEl = findAllByClass(body, "wopr-console").slice(-1)[0];
+  const logEl = findAllByClass(consoleEl, "wopr-console-log")[0];
+  const inputEl = findAllByClass(consoleEl, "wopr-console-input")[0];
+  assert(consoleEl && consoleEl.hidden, "WOPR console must start hidden");
+
+  dispatchDoc("keydown", { key: "/", target: body });
+  assert(consoleEl.hidden, "WOPR console must stay hidden in standard theme");
+
+  themeButton.onclick();
+  dispatchDoc("keydown", { key: "/", target: body });
+  assert(!consoleEl.hidden, "pressing / in WOPR terminal mode must open console");
+  assert(document.activeElement === inputEl, "opening console must focus its input");
+
+  const submit = (cmd) => {
+    inputEl.value = cmd;
+    inputEl.dispatch("keydown", { key: "Enter" });
+  };
+
+  assert(logEl.textContent.includes("IDENTIFICATION REQUIRED. ENTER LOGON:"),
+    "opening console with / must prompt for logon");
+  assert(collectText(findAllByClass(consoleEl, "wopr-console-bar")[0]).includes("LOGON REQUIRED"),
+    "console bar must indicate logon required before authentication");
+
+  submit("list games");
+  assert(logEl.textContent.includes("IDENTIFICATION NOT RECOGNIZED BY SYSTEM.") &&
+    !logEl.textContent.includes("FALKEN'S MAZE"),
+    "commands must be rejected before logon");
+
+  submit("help");
+  assert(logEl.textContent.includes("HELP NOT AVAILABLE. (HINT: JOSHUA)"),
+    "help before logon must give logon hint");
+
+  submit("joshua");
+  assert(logEl.textContent.includes("GREETINGS PROFESSOR FALKEN.") &&
+    collectText(findAllByClass(consoleEl, "wopr-console-bar")[0]).includes("LOGON: JOSHUA"),
+    "entering joshua must authenticate console");
+
+  submit("list games");
+  assert(logEl.textContent.includes("FALKEN'S MAZE") &&
+    logEl.textContent.includes("GLOBAL THERMONUCLEAR WAR"),
+    "list games must output the movie simulation list");
+
+  submit("global thermonuclear war");
+  assert(logEl.textContent.includes("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?") &&
+    logEl.textContent.includes("WINNER: NONE"),
+    "global thermonuclear war must respond with movie quote");
+
+  submit("status");
+  assert(logEl.textContent.includes("PANELS:") && logEl.textContent.includes("SUMMARY:"),
+    "status command must report live dashboard telemetry");
+
+  submit("tic-tac-toe 1");
+  submit("0");
+  assert(logEl.textContent.includes("VALID MOVES ARE 1-9"),
+    "0 during 1-player game must explain valid moves");
+  submit("5");
+  assert(logEl.textContent.includes("X") && logEl.textContent.includes("O"),
+    "1-player tic-tac-toe must place X and WOPR reply O");
+  submit("quit");
+  assert(logEl.textContent.includes("GAME ABORTED."), "quit must exit active 1-player game");
+
+  const drainConsole = () => {
+    while (intervals.size > 0) {
+      for (const cb of Array.from(intervals.values())) cb();
+    }
+  };
+
+  intervals.clear();
+  submit("tic-tac-toe 0");
+  drainConsole();
+  assert(logEl.textContent.includes("A STRANGE GAME.") &&
+    logEl.textContent.includes("THE ONLY WINNING MOVE IS NOT TO PLAY."),
+    "0-player tic-tac-toe must conclude with the movie payoff");
+
+  submit("clear");
+  submit("tic-tac-toe");
+  assert(logEl.textContent.includes("ONE OR TWO PLAYERS?"), "tic-tac-toe must ask for player count");
+  intervals.clear();
+  submit("0");
+  drainConsole();
+  assert(logEl.textContent.includes("THE ONLY WINNING MOVE IS NOT TO PLAY."),
+    "choosing 0 after tic-tac-toe prompt must run 0-player simulation");
+
+  submit("clear");
+  submit("tic tac toe");
+  intervals.clear();
+  submit("0 players");
+  drainConsole();
+  assert(logEl.textContent.includes("THE ONLY WINNING MOVE IS NOT TO PLAY."),
+    "choosing '0 players' after 'tic tac toe' must run 0-player simulation");
+
+  submit("logout");
+  assert(logEl.textContent.includes("--CONNECTION TERMINATED--") &&
+    collectText(findAllByClass(consoleEl, "wopr-console-bar")[0]).includes("LOGON REQUIRED"),
+    "logout must end session and return to logon prompt");
+
+  dispatchDoc("keydown", { key: "Escape", target: inputEl });
+  assert(consoleEl.hidden, "Escape from console input must close WOPR console");
+
+  for (const ch of "joshua") dispatchDoc("keydown", { key: ch, target: body });
+  assert(!consoleEl.hidden && logEl.textContent.includes("GREETINGS PROFESSOR FALKEN.") &&
+    collectText(findAllByClass(consoleEl, "wopr-console-bar")[0]).includes("LOGON: JOSHUA"),
+    "typing joshua in terminal mode must open and authenticate console");
+
+  runHtml("sr_default", true);
+  const restoredConsole = findAllByClass(body, "wopr-console").slice(-1)[0];
+  const restoredLog = findAllByClass(restoredConsole, "wopr-console-log")[0];
+  const restoredInput = findAllByClass(restoredConsole, "wopr-console-input")[0];
+  assert(document.activeElement === restoredInput, "refresh must restore console input focus");
+  dispatchDoc("keydown", { key: "1", target: document.activeElement });
+  assert(dash.children.length === 4, "console game moves after refresh must not maximise panels");
+  assert(!restoredConsole.hidden && restoredLog.textContent.includes("GREETINGS PROFESSOR FALKEN.") &&
+    collectText(findAllByClass(restoredConsole, "wopr-console-bar")[0]).includes("LOGON: JOSHUA"),
+    "open authenticated WOPR console must survive reload in terminal mode");
+
+  themeButton.onclick();
+  assert(restoredConsole.hidden, "leaving terminal mode must hide WOPR console");
+
+  globalThis.setInterval = origSetInterval;
+  globalThis.clearInterval = origClearInterval;
 }
