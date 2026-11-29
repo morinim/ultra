@@ -88,7 +88,6 @@ struct population_sequence
   std::vector<double> fit {};
   std::vector<std::size_t> obs {};
 
-  std::vector<std::size_t> xs {};
   std::vector<double> fit_entropy {};
 
   unsigned generation {0};

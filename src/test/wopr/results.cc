@@ -494,6 +494,12 @@ TEST_CASE("HTML report serializes snapshot and escapes unsafe strings")
     html.data() + payload_start, payload_end - payload_start);
 
   CHECK(html.starts_with("<!DOCTYPE html>"));
+  CHECK(html.find("<header>") != std::string::npos);
+  CHECK(html.find("<header>") == html.rfind("<header>"));
+  CHECK(html.find("id=\"dashboard\"") != std::string::npos);
+  CHECK(html.find("id=\"dashboard\"") == html.rfind("id=\"dashboard\""));
+  CHECK_FALSE(html.contains("<script src="));
+  CHECK(html.find("id=\"details-panel\"") < html.find("</main>"));
   CHECK(html.contains(".panel[hidden] {\n  display: none;\n}"));
   CHECK(html.contains("body.terminal::before {"));
   CHECK(html.contains("body.terminal::after {\n  z-index: 10;"));
@@ -846,6 +852,12 @@ TEST_CASE("CLI defaults place HTML reports in each command directory and honor -
     REQUIRE(override_cmd);
     CHECK(std::get<monitor::options>(*override_cmd).html_output
           == "custom_mon.html");
+
+    const auto empty_cmd(parse({
+      "wopr", "monitor", log_dir.string().c_str(), "--html", ""
+    }));
+    REQUIRE(empty_cmd);
+    CHECK(std::get<monitor::options>(*empty_cmd).html_output.empty());
   }
 
   SUBCASE("summary defaults to first input directory and allows override")
@@ -864,6 +876,12 @@ TEST_CASE("CLI defaults place HTML reports in each command directory and honor -
     REQUIRE(override_cmd);
     CHECK(std::get<rs::summary::options>(*override_cmd).html_output
           == "custom_sum.html");
+
+    const auto empty_cmd(parse({
+      "wopr", "summary", exp_dir.string().c_str(), "--html", ""
+    }));
+    REQUIRE(empty_cmd);
+    CHECK(std::get<rs::summary::options>(*empty_cmd).html_output.empty());
   }
 }
 

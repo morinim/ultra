@@ -165,7 +165,6 @@ void population_sequence::update(population_line &pl)
   fit = std::move(pl.fit);
   obs = std::move(pl.obs);
 
-  xs.push_back(fit_entropy.size());
   fit_entropy.push_back(calculate_entropy());
 }
 

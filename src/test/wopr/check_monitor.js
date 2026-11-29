@@ -42,7 +42,6 @@ function runMonitorHtml(name, preserveStorage = false) {
   assert(findAllByClass(ctrls, "hold-btn").length === 0, "one-shot monitor must hide hold btn");
   assert(collectText(subtitle).includes("Run 1 (2 runs)"), "expected Latest Run 1 in subtitle");
 
-  // Run 1 (latest) population has Generation 1? No, pop1 had gen 0 and pop0 gen 0; lay1 had gen 1.
   assert(options[2].title.text.includes("Generation 1"), "expected Run 1 layer fit Generation 1");
 
   const prevBtn = findAllByClass(ctrls, "run-prev")[0];
@@ -61,6 +60,24 @@ function runMonitorHtml(name, preserveStorage = false) {
     "expected initial dynamic fitness tab");
   assert(options[0].series[0].name === "StdDev" && options[0].series[0].itemStyle.color === "#9aa8b8",
     "expected #9aa8b8 legend itemStyle color on StdDev custom series");
+  const rangeApi = {
+    value: (i) => [2, 4, 8][i],
+    coord: ([x, y]) => [10 * x, 10 * y]
+  };
+  const deviation = options[0].series[0].renderItem({}, rangeApi);
+  assert(JSON.stringify(deviation.shape) === JSON.stringify({ x1: 20, y1: 40, x2: 20, y2: 80 }),
+    "standard deviation must retain its vertical endpoints");
+  assert(deviation.type === "line" && deviation.style.lineWidth === 1 && deviation.style.opacity === 0.7,
+    "standard deviation must remain an uncapped thin line");
+  const ageRange = options[3].series[0].renderItem({}, rangeApi);
+  assert(ageRange.type === "group" && ageRange.children.length === 3,
+    "age range must retain both end caps");
+  assert(JSON.stringify(ageRange.children[0].shape) === JSON.stringify({ x1: 40, y1: 20, x2: 80, y2: 20 }),
+    "age range must retain its horizontal endpoints");
+  assert(JSON.stringify(ageRange.children[1].shape) === JSON.stringify({ x1: 40, y1: 14, x2: 40, y2: 26 }),
+    "age range end cap must remain six pixels wide on each side");
+  assert(ageRange.children[0].style.lineWidth === 3 && ageRange.children[1].style.lineWidth === 2,
+    "age range must retain distinct stem and cap widths");
   assert(options[1].yAxis.name === "Individuals" && options[1].yAxis.min === 0 && options[1].yAxis.scale === undefined,
     "expected histogram count axis with min: 0 baseline");
 
@@ -71,6 +88,11 @@ function runMonitorHtml(name, preserveStorage = false) {
   tabs[1].children[1].dispatch("click");
   assert(options[0].yAxis.name === "Entropy" && options[0].yAxis.scale === true,
     "expected entropy yAxis scale: true");
+  const entropyPoints = options[0].series[0].data;
+  assert(entropyPoints.length === 2 && entropyPoints[0][0] === 0 && entropyPoints[1][0] === 1,
+    "entropy chart must retain consecutive sample indices");
+  assert(entropyPoints[0][1] < 1 && entropyPoints[1][1] === 1,
+    "entropy chart must preserve the entropy for each sample");
 
   options.length = 0;
   tabs[0].children[1].dispatch("click");

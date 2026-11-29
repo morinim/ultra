@@ -125,6 +125,12 @@ TEST_CASE("monitor writes one-shot ECharts HTML from search logs")
   std::ifstream in(html_path, std::ios::binary);
   const std::string html((std::istreambuf_iterator<char>(in)), {});
   CHECK(html.starts_with("<!DOCTYPE html>"));
+  CHECK(html.find("<header>") != std::string::npos);
+  CHECK(html.find("<header>") == html.rfind("<header>"));
+  CHECK(html.find("id=\"dashboard\"") != std::string::npos);
+  CHECK(html.find("id=\"dashboard\"") == html.rfind("id=\"dashboard\""));
+  CHECK_FALSE(html.contains("<script src="));
+  CHECK_FALSE(html.contains("id=\"details-panel\""));
   CHECK(html.contains("\"live\":false"));
   CHECK(html.contains("\"window\":50"));
   CHECK(html.contains("\"CT0\":[4]"));
@@ -162,6 +168,7 @@ TEST_CASE("JavaScript monitor renderers configure histogram baseline, tabs and l
   state.push(dynamic_data(""));
   state.push(dynamic_data("0 0.99 0.7 0.05 0.2 10 1.2 18 {0:6,1:1} p2"));
   state.push(population_line("0 0.5 100 0.9 101"));
+  state.push(population_line("1 0.5 100 0.9 100"));
   state.push(population_line(""));
   state.push(population_line("0 0.4 50 0.8 55"));
   state.push(layers_line("0 5 2.5 1.0 1 4 0.5 0.1 0.2 0.9 15"));

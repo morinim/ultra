@@ -170,9 +170,9 @@ TEST_CASE("monitor_state updates histories and handles runs")
 
     REQUIRE(state.population_runs.size() == 2);
     CHECK(state.population_runs[0].generation == 1);
-    CHECK(state.population_runs[0].xs.size() == 2);
+    CHECK(state.population_runs[0].fit_entropy.size() == 2);
     CHECK(state.population_runs[1].generation == 0);
-    CHECK(state.population_runs[1].xs.size() == 1);
+    CHECK(state.population_runs[1].fit_entropy.size() == 1);
   }
 
   SUBCASE("layers records keep latest generation and separate runs")

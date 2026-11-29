@@ -102,7 +102,8 @@ void append_json_field(std::string &out, std::string_view key, T &&value,
     append_json(out, value);
 }
 
-/// Wraps page content, embedding ECharts unless a companion script is supplied.
+/// Builds the shared dashboard page with additional content below the charts.
+/// Embeds ECharts unless a companion script is supplied.
 [[nodiscard]] std::string build_echarts_html(std::string_view,
                                              std::string_view,
                                              std::string_view,
@@ -114,7 +115,7 @@ void append_json_field(std::string &out, std::string_view key, T &&value,
 [[nodiscard]] bool write_echarts_html(const std::filesystem::path &,
                                      std::string_view title,
                                      std::string_view json_payload,
-                                     std::string_view body_html,
+                                     std::string_view extra_html,
                                      std::string_view app_js, bool live);
 
 /// Atomically writes content to disk via a sibling temporary file.

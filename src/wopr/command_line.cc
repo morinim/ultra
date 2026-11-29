@@ -81,14 +81,21 @@ using log_file_discovery = std::expected<fs::path, fs::path>;
 }
 
 [[nodiscard]] fs::path resolve_html_output(
-  bool has_explicit, const fs::path &explicit_path,
+  const std::optional<fs::path> &explicit_path,
   const fs::path &default_dir, std::string_view default_name)
 {
-  if (has_explicit)
-    return explicit_path;
+  if (explicit_path)
+    return *explicit_path;
 
   return (default_dir.empty() ? fs::path(default_name)
                               : default_dir / default_name).lexically_normal();
+}
+
+void add_html_option(CLI::App &app, std::optional<fs::path> &output,
+                     const std::string &description)
+{
+  app.add_option_function<std::string>("--html",
+    [&output](const std::string &value) { output.emplace(value); }, description);
 }
 
 struct monitor_cli
@@ -97,8 +104,7 @@ struct monitor_cli
   fs::path dynamic_file;
   fs::path layers_file;
   fs::path population_file;
-  fs::path html_output;
-  bool has_html_output{false};
+  std::optional<fs::path> html_output;
   unsigned interval{10};
   std::optional<unsigned> window;
 };
@@ -107,8 +113,7 @@ struct run_cli
 {
   fs::path test_input{"./"};
   fs::path ref_folder;
-  fs::path html_output;
-  bool has_html_output{false};
+  std::optional<fs::path> html_output;
   rs::settings defaults;
   unsigned threads{0};
   unsigned interval{10};
@@ -119,8 +124,7 @@ struct summary_cli
 {
   fs::path dir1;
   fs::path dir2;
-  fs::path html_output;
-  bool has_html_output{false};
+  std::optional<fs::path> html_output;
 };
 
 std::expected<monitor::options, std::string> finish_monitor(
@@ -212,7 +216,7 @@ std::expected<monitor::options, std::string> finish_monitor(
       break;
     }
 
-  options.html_output = resolve_html_output(cli.has_html_output, cli.html_output,
+  options.html_output = resolve_html_output(cli.html_output,
                                             log_dir, "monitor.html");
   options.interval = cli.interval;
   return options;
@@ -230,7 +234,7 @@ std::expected<rs::summary::options, std::string> finish_summary(
   const auto output_dir(collection.front().xml_summary.parent_path());
   return rs::summary::options{
     .collection = std::move(collection),
-    .html_output = resolve_html_output(cli.has_html_output, cli.html_output,
+    .html_output = resolve_html_output(cli.html_output,
                                        output_dir, "summary.html")
   };
 }
@@ -259,7 +263,7 @@ std::expected<rs::run::options, std::string> finish_run(const run_cli &cli)
   return rs::run::options{
     .collection = std::move(collection),
     .threads = cli.threads,
-    .html_output = resolve_html_output(cli.has_html_output, cli.html_output,
+    .html_output = resolve_html_output(cli.html_output,
                                        output_dir, "run.html"),
     .interval = cli.interval
   };
@@ -303,9 +307,8 @@ Please enter your selection:)");
     "--window", mon.window,
     "Restrict the monitoring window to the last <nr> generations (0 for full history)")
     ->check(CLI::Range(0u, std::numeric_limits<unsigned>::max()));
-  auto *mon_html(
-    mon_cmd->add_option("--html", mon.html_output,
-                        "Write HTML monitor report to <file> (defaults to monitor.html beside logs)"));
+  add_html_option(*mon_cmd, mon.html_output,
+                  "Write HTML monitor report to <file> (defaults to monitor.html beside logs)");
   mon_cmd->add_option("--interval", mon.interval,
                       "HTML refresh interval in seconds (0 to write once and exit)")
     ->check(CLI::Range(0u, 3600u));
@@ -333,9 +336,8 @@ Please enter your selection:)");
                       "Set the success threshold (accuracy ending in '%' or fitness value)");
   run_cmd->add_flag("--crn", run.defaults.common_random_numbers,
                     "Match dataset splitting and initial populations");
-  auto *run_html(
-    run_cmd->add_option("--html", run.html_output,
-                        "Write an HTML summary report to <file> (defaults to run.html in the output directory; empty disables)"));
+  add_html_option(*run_cmd, run.html_output,
+                  "Write an HTML summary report to <file> (defaults to run.html in the output directory; empty disables)");
   run_cmd->add_option("--interval", run.interval,
                       "Live HTML refresh interval in seconds during the run (0 disables live updates)")
     ->check(CLI::Range(0u, 3600u));
@@ -349,9 +351,8 @@ Please enter your selection:)");
     ->required();
   sum_cmd->add_option("dir2", sum.dir2,
                       "Optional second directory for comparison");
-  auto *sum_html(
-    sum_cmd->add_option("--html", sum.html_output,
-                        "Write an HTML summary report to <file> (defaults to summary.html in the first input directory)"));
+  add_html_option(*sum_cmd, sum.html_output,
+                  "Write an HTML summary report to <file> (defaults to summary.html in the first input directory)");
 
   if (argc <= 1)
     return help_command{app.help()};
@@ -368,10 +369,6 @@ Please enter your selection:)");
   {
     return std::unexpected(e.what());
   }
-
-  mon.has_html_output = mon_html->count() > 0;
-  run.has_html_output = run_html->count() > 0;
-  sum.has_html_output = sum_html->count() > 0;
 
   if (run_cmd->parsed())
     return finish_run(run);

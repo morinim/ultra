@@ -17,6 +17,7 @@
 #include "kernel/individual_format.h"
 #include "kernel/search_log.h"
 #include "kernel/gp/src/search.h"
+#include "utility/assert.h"
 #include "utility/log.h"
 #include "utility/misc.h"
 #include "utility/thread_pool.h"
@@ -81,52 +82,46 @@ namespace
   return ret;
 }
 
-struct live_report_entry
-{
-  rs::entry test {};
-  fs::file_time_type last_write_time {};
-};
-
-[[nodiscard]] std::vector<live_report_entry> make_live_report_entries(
+[[nodiscard]] std::vector<fs::file_time_type> summary_write_times(
   const rs::collection_t &collection)
 {
-  std::vector<live_report_entry> entries;
-  entries.reserve(collection.size());
-
+  std::vector<fs::file_time_type> times;
+  times.reserve(collection.size());
   for (const auto &test : collection)
   {
     std::error_code ec;
     const auto mtime(fs::last_write_time(test.xml_summary, ec));
-    entries.push_back({
-      .test = test,
-      .last_write_time = ec ? fs::file_time_type{} : mtime
-    });
+    times.push_back(ec ? fs::file_time_type{} : mtime);
   }
-
-  return entries;
+  return times;
 }
 
-void refresh_summaries(std::vector<live_report_entry> &entries)
+void refresh_summaries(rs::collection_t &collection,
+                       std::vector<fs::file_time_type> &times)
 {
-  for (auto &entry : entries)
-  {
-    std::error_code ec;
-    const auto mtime(fs::last_write_time(entry.test.xml_summary, ec));
+  Expects(collection.size() == times.size());
 
-    if (!ec && mtime != entry.last_write_time)
+  for (std::size_t i(0); i < collection.size(); ++i)
+  {
+    auto &test(collection[i]);
+    std::error_code ec;
+    const auto mtime(fs::last_write_time(test.xml_summary, ec));
+
+    if (!ec && mtime != times[i])
     {
       if (tinyxml2::XMLDocument summary;
-          summary_data::check(entry.test.xml_summary, summary))
+          summary_data::check(test.xml_summary, summary))
       {
-        entry.test.current = summary_data(summary);
-        entry.last_write_time = mtime;
+        test.current = summary_data(summary);
+        times[i] = mtime;
       }
     }
   }
 }
 
 void run_live_report_worker(std::stop_token stoken,
-                            std::vector<live_report_entry> entries,
+                            rs::collection_t collection,
+                            std::vector<fs::file_time_type> times,
                             fs::path html_path,
                             unsigned interval)
 {
@@ -135,12 +130,8 @@ void run_live_report_worker(std::stop_token stoken,
 
   const auto write_live([&]
   {
-    refresh_summaries(entries);
-    rs::collection_t snapshot_entries;
-    snapshot_entries.reserve(entries.size());
-    for (const auto &entry : entries)
-      snapshot_entries.push_back(entry.test);
-    const results_snapshot snapshot(snapshot_entries, rs::exec_mode::run);
+    refresh_summaries(collection, times);
+    const results_snapshot snapshot(collection, rs::exec_mode::run);
     (void)write_html_report(html_path, snapshot, true, interval);
   });
 
@@ -231,11 +222,12 @@ bool rs::run::start(options options)
   std::jthread html_updater;
   if (!options.html_output.empty() && options.interval > 0)
   {
-    auto entries(make_live_report_entries(options.collection));
+    auto times(summary_write_times(options.collection));
     std::cout << "HTML dashboard: " << options.html_output
               << " (refreshing every " << options.interval << "s)\n";
-    html_updater = std::jthread(run_live_report_worker, std::move(entries),
-                                options.html_output, options.interval);
+    html_updater = std::jthread(run_live_report_worker, options.collection,
+                                std::move(times), options.html_output,
+                                options.interval);
   }
 
   std::vector<std::future<summary_data>> tasks;

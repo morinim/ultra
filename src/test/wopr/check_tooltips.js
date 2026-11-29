@@ -175,6 +175,24 @@ for (const name of ["tpr_done20", "tpr_done21"]) {
     "expected 10% yAxis boundaryGap on elite chart");
 }
 
+// Shared range drawing must preserve the results plot's vertical caps.
+{
+  runHtml("fitness_single_run");
+  const range = charts[2].getOption().series.find((s) => s.name === "Current");
+  const shape = range.renderItem({}, {
+    value: (i) => [2, 4, 8][i],
+    coord: ([x, y]) => [10 * x, 10 * y]
+  });
+  assert(shape.type === "group" && shape.children.length === 3,
+    "fitness range must retain both end caps");
+  assert(JSON.stringify(shape.children[0].shape) === JSON.stringify({ x1: 20, y1: 40, x2: 20, y2: 80 }),
+    "fitness range must retain its vertical endpoints");
+  assert(JSON.stringify(shape.children[1].shape) === JSON.stringify({ x1: 15, y1: 40, x2: 25, y2: 40 }),
+    "fitness range end cap must remain five pixels wide on each side");
+  assert(shape.children.every((line) => line.style.lineWidth === 2),
+    "fitness range must retain two-pixel lines");
+}
+
 // 4. Live dashboard controls: header alerts, cipher locking, HOLD/P, 1-4/Esc, [NO HIT] & COPY
 {
   runHtml("live_ui");
