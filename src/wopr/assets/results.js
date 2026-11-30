@@ -426,8 +426,8 @@
     const pending = [];
 
     for (const d of dsList) {
-      const cur = (d.current.elite || []).slice(0, 10);
-      const ref = (d.reference.elite || []).slice(0, 10);
+      const cur = d.current.elite || [];
+      const ref = d.reference.elite || [];
       const rankCount = Math.max(cur.length, ref.length);
 
       const card = h("div", { className: "subplot" });

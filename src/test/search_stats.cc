@@ -135,75 +135,9 @@ TEST_CASE_FIXTURE(fixture1,
   CHECK(*s.best_measurements().fitness == doctest::Approx(99.0));
 }
 
-TEST_CASE_FIXTURE(fixture1, "elite_runs returns a best-first prefix")
-{
-  using namespace std::chrono_literals;
-
-  ultra::search_stats<individual_t, fitness_t> s;
-
-  // Record 10 runs with strictly increasing fitness so the best is the last.
-  for (double i(0.0); i < 10; ++i)
-    s.update(ultra::gp::individual(prob), mm(i), 1ms);
-
-  REQUIRE(s.runs() == 10);
-
-  SUBCASE("perc == 0 -> empty span")
-  {
-    const auto elite(s.elite_runs(0.0));
-    CHECK(elite.empty());
-  }
-
-  SUBCASE("small perc -> at least one element")
-  {
-    const auto elite(s.elite_runs(0.01));
-    REQUIRE(elite.size() == 1);
-    CHECK(elite.front().run == s.best_run());
-    CHECK(*elite.front().best_measurements.fitness
-          == doctest::Approx(*s.best_measurements().fitness));
-  }
-
-  SUBCASE("perc == 1 -> full span")
-  {
-    const auto elite(s.elite_runs(1.0));
-    REQUIRE(elite.size() == s.runs());
-
-    // Prefix property: elite is exactly the whole and best-first ordering
-    // holds.
-    CHECK(elite.front().run == s.best_run());
-    CHECK(*elite.front().best_measurements.fitness
-          == doctest::Approx(*s.best_measurements().fitness));
-
-    // Runs are sorted best-to-worst, so fitness must be non-increasing.
-    for (std::size_t i(1); i < elite.size(); ++i)
-    {
-      REQUIRE(elite[i - 1].best_measurements.fitness);
-      REQUIRE(elite[i].best_measurements.fitness);
-      CHECK(*elite[i - 1].best_measurements.fitness
-            >= *elite[i].best_measurements.fitness);
-    }
-  }
-
-  SUBCASE("perc rounds up")
-  {
-    // total=10 -> ceil(10*0.51)=6
-    const auto elite(s.elite_runs(0.51));
-    REQUIRE(elite.size() == 6);
-
-    // It must be a prefix: first element is best run, last is the 6th best.
-    CHECK(elite.front().run == s.best_run());
-
-    // With fitness values 0...9, the 6 best have fitness 9,8,7,6,5,4 in that
-    // order.
-    REQUIRE(elite.front().best_measurements.fitness);
-    REQUIRE(elite.back().best_measurements.fitness);
-    CHECK(*elite.front().best_measurements.fitness == doctest::Approx(9.0));
-    CHECK(*elite.back().best_measurements.fitness == doctest::Approx(4.0));
-  }
-}
-
 TEST_CASE_FIXTURE(
   fixture1,
-  "elite/best ordering breaks fitness ties using secondary measurements")
+  "best ordering breaks fitness ties using secondary measurements")
 {
   using namespace std::chrono_literals;
 
@@ -224,27 +158,45 @@ TEST_CASE_FIXTURE(
   CHECK(*s.best_measurements().fitness == doctest::Approx(10.0));
   CHECK(*s.best_measurements().accuracy == doctest::Approx(0.95));
 
-  // elite_runs(1.0) must preserve the full best-to-worst ordering.
-  const auto elite(s.elite_runs(1.0));
-  REQUIRE(elite.size() == 3);
+  // run_summaries() must preserve the full best-to-worst ordering.
+  const auto runs(s.run_summaries());
+  REQUIRE(runs.size() == 3);
 
-  CHECK(elite[0].run == 1);
-  CHECK(elite[1].run == 2);
-  CHECK(elite[2].run == 0);
+  CHECK(runs[0].run == 1);
+  CHECK(runs[1].run == 2);
+  CHECK(runs[2].run == 0);
 
-  REQUIRE(elite[0].best_measurements.fitness);
-  REQUIRE(elite[1].best_measurements.fitness);
-  REQUIRE(elite[2].best_measurements.fitness);
-  CHECK(*elite[0].best_measurements.fitness == doctest::Approx(10.0));
-  CHECK(*elite[1].best_measurements.fitness == doctest::Approx(10.0));
-  CHECK(*elite[2].best_measurements.fitness == doctest::Approx(10.0));
+  REQUIRE(runs[0].best_measurements.fitness);
+  REQUIRE(runs[1].best_measurements.fitness);
+  REQUIRE(runs[2].best_measurements.fitness);
+  CHECK(*runs[0].best_measurements.fitness == doctest::Approx(10.0));
+  CHECK(*runs[1].best_measurements.fitness == doctest::Approx(10.0));
+  CHECK(*runs[2].best_measurements.fitness == doctest::Approx(10.0));
 
-  REQUIRE(elite[0].best_measurements.accuracy);
-  REQUIRE(elite[1].best_measurements.accuracy);
-  REQUIRE(elite[2].best_measurements.accuracy);
-  CHECK(*elite[0].best_measurements.accuracy == doctest::Approx(0.95));
-  CHECK(*elite[1].best_measurements.accuracy == doctest::Approx(0.80));
-  CHECK(*elite[2].best_measurements.accuracy == doctest::Approx(0.70));
+  REQUIRE(runs[0].best_measurements.accuracy);
+  REQUIRE(runs[1].best_measurements.accuracy);
+  REQUIRE(runs[2].best_measurements.accuracy);
+  CHECK(*runs[0].best_measurements.accuracy == doctest::Approx(0.95));
+  CHECK(*runs[1].best_measurements.accuracy == doctest::Approx(0.80));
+  CHECK(*runs[2].best_measurements.accuracy == doctest::Approx(0.70));
+}
+
+TEST_CASE_FIXTURE(fixture1, "run_summaries returns all runs ordered best-first")
+{
+  using namespace std::chrono_literals;
+
+  ultra::search_stats<individual_t, fitness_t> s;
+  CHECK(s.run_summaries().empty());
+
+  s.update(ultra::gp::individual(prob), mm(-2.0, 0.8), 1ms);
+  s.update(ultra::gp::individual(prob), mm(-1.0, 0.95), 1ms);
+  s.update(ultra::gp::individual(prob), mm(-3.0, 0.7), 1ms);
+
+  const auto all(s.run_summaries());
+  REQUIRE(all.size() == 3);
+  CHECK(all[0].run == 1);
+  CHECK(all[1].run == 0);
+  CHECK(all[2].run == 2);
 }
 
 }  // TEST_SUITE

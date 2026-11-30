@@ -252,19 +252,26 @@ void check_checksum_matches(const std::string &xml_bytes)
   return oss.str();
 }
 
-[[nodiscard]] std::string add_elite(
-  std::string xml, std::initializer_list<std::pair<int, double>> runs)
+struct rm_entry
 {
-  std::ostringstream elite;
-  elite << "    <elite percentile=\"5\">\n";
-  for (const auto &[id, fitness] : runs)
-    elite << "      <run id=\"" << id << "\"><fitness>" << fitness
-          << "</fitness></run>\n";
-  elite << "    </elite>\n";
+  int id;
+  double fitness;
+  double accuracy;
+};
+
+[[nodiscard]] std::string add_run_measurements(
+  std::string xml, std::initializer_list<rm_entry> runs)
+{
+  std::ostringstream rm;
+  rm << "    <run_measurements>\n";
+  for (const auto &r : runs)
+    rm << "      <run id=\"" << r.id << "\"><fitness>" << r.fitness
+       << "</fitness><accuracy>" << r.accuracy << "</accuracy></run>\n";
+  rm << "    </run_measurements>\n";
 
   const auto pos(xml.find("  </summary>"));
   REQUIRE(pos != std::string::npos);
-  xml.insert(pos, elite.str());
+  xml.insert(pos, rm.str());
   return xml;
 }
 
@@ -366,7 +373,7 @@ TEST_CASE("merges two summaries and produces a checksum-valid output")
   fs::remove_all(tmp, ec);
 }
 
-TEST_CASE("rounds the merged elite size upwards")
+TEST_CASE("merges run_measurements, offsets ids, and orders best-first")
 {
   REQUIRE_MESSAGE(fs::exists(script),
                   "Script not found at: " << script.string());
@@ -377,12 +384,12 @@ TEST_CASE("rounds the merged elite size upwards")
   const auto out(tmp / "out.xml");
   const auto err(tmp / "err.txt");
 
-  write_all(a, add_elite(make_input_xml(11, 1, 0.0, 1.0, 0.0,
-                                         2.0, 0.0, 0, "A", {}),
-                         {{0, 2.0}}));
-  write_all(b, add_elite(make_input_xml(10, 1, 0.0, 1.0, 0.0,
-                                         3.0, 0.0, 0, "B", {}),
-                         {{0, 3.0}}));
+  write_all(a, add_run_measurements(
+                 make_input_xml(2, 1, 0.0, 1.0, 0.0, 2.0, 0.8, 0, "A", {}),
+                 {{0, 2.0, 0.8}, {1, 1.0, 0.5}}));
+  write_all(b, add_run_measurements(
+                 make_input_xml(2, 1, 0.0, 1.0, 0.0, 3.0, 0.9, 1, "B", {}),
+                 {{0, 2.0, 0.95}, {1, 3.0, 0.9}}));
 
   const int rc(run_cli(a, b, out, err));
   CHECK_MESSAGE(rc == 0, "CLI failed; stderr:\n" << read_all(err));
@@ -390,14 +397,16 @@ TEST_CASE("rounds the merged elite size upwards")
   XMLDocument doc;
   REQUIRE(doc.LoadFile(out.string().c_str()) == tinyxml2::XML_SUCCESS);
   auto *summary(require_child(doc.FirstChildElement("ultra"), "summary"));
-  auto *elite(require_child(summary, "elite"));
-  auto *run(elite->FirstChildElement("run"));
-  REQUIRE(run != nullptr);
-  CHECK(run->IntAttribute("id") == 11);
-  run = run->NextSiblingElement("run");
-  REQUIRE(run != nullptr);
-  CHECK(run->IntAttribute("id") == 0);
-  CHECK(run->NextSiblingElement("run") == nullptr);
+  CHECK(summary->FirstChildElement("elite") == nullptr);
+  auto *rm(require_child(summary, "run_measurements"));
+  auto *run(rm->FirstChildElement("run"));
+  for (const int expected_id : {3, 2, 0, 1})
+  {
+    REQUIRE(run != nullptr);
+    CHECK(run->IntAttribute("id") == expected_id);
+    run = run->NextSiblingElement("run");
+  }
+  CHECK(run == nullptr);
 
   [[maybe_unused]] std::error_code ec;
   fs::remove_all(tmp, ec);

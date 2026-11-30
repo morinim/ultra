@@ -62,8 +62,7 @@ public:
   [[nodiscard]] std::size_t runs() const noexcept;
   [[nodiscard]] double success_rate(
     const model_measurements<F> &) const noexcept;
-  [[nodiscard]] std::span<const run_summary> elite_runs(
-    double = 0.05) const noexcept;
+  [[nodiscard]] std::span<const run_summary> run_summaries() const noexcept;
 
   /// Distribution of finite fitness values observed across runs.
   ///

@@ -69,14 +69,16 @@ namespace
   ss << ultra::out::in_line << stats.best_individual();
   ret.best_prg = ss.str();
 
-  constexpr double perc(0.05);
-  for (const auto &e : stats.elite_runs(perc))
+  const auto summaries(stats.run_summaries());
+  ret.run_measurements.reserve(summaries.size());
+  for (const auto &e : summaries)
   {
     ultra::model_measurements<ultra::fitnd> mm;
     if (e.best_measurements.fitness)
       mm.fitness = ultra::fitnd{*e.best_measurements.fitness};
     mm.accuracy = e.best_measurements.accuracy;
-    ret.elite.emplace_back(static_cast<unsigned>(e.run), std::move(mm));
+    ret.run_measurements.emplace_back(
+      static_cast<unsigned>(e.run), std::move(mm));
   }
 
   return ret;

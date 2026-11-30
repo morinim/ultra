@@ -259,13 +259,11 @@ template<Individual I, Fitness F> void search_log::save_summary(
       }  // solutions
 
       {
-        constexpr double perc(0.05);
+        xml_closer measurements_e(doc, "run_measurements");
 
-        xml_closer elite_e(doc, "elite");
-        set_attr(doc, "percentile", perc * 100.0);
-        for (const auto &e : stats.elite_runs(perc))
+        for (const auto &e : stats.run_summaries())
         {
-          xml_closer run_summary_e(doc, "run");
+          xml_closer run_e(doc, "run");
           set_attr(doc, "id", e.run);
 
           if (e.best_measurements.fitness)
@@ -273,7 +271,7 @@ template<Individual I, Fitness F> void search_log::save_summary(
           if (e.best_measurements.accuracy)
             set_text(doc, "accuracy", *e.best_measurements.accuracy);
         }
-      }  // elite
+      }  // run_measurements
     }  // summary
 
     set_text(doc, "checksum", "00000000");

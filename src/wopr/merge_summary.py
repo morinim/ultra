@@ -103,95 +103,64 @@ def _require_float(parent: ET.Element, path: str, *, file: Path) -> float:
         raise UltraParseError(f"{file}: node '{path}' is not a float: {text!r}") from e
 
 
-def _parse_percentile_attr(elite_node: ET.Element, *, file: Path) -> float:
-    """
-    Returns elite fraction in [0, 1]. Accepts either:
-      - "0.05" (fraction)
-      - "5" or "5.0" (percent)
-    """
-    raw = elite_node.get("percentile")
-    if raw is None:
-        raise UltraParseError(
-            f"{file}: <elite> missing required attribute 'percentile'")
-    try:
-        v = float(raw)
-    except ValueError as e:
-        raise UltraParseError(
-            f"{file}: <elite percentile> is not numeric: {raw!r}") from e
-
-    # If it looks like a percentage (e.g. 5), convert to fraction.
-    frac = v / 100.0 if v > 1.0 else v
-    if not 0.0 <= frac <= 1.0:
-        raise UltraParseError(f"{file}: elite percentile out of range: {raw!r}")
-    return frac
-
-
-def _format_percentile_attr(frac: float) -> str:
-    """
-    Writes as a human-friendly percentage number (e.g. 5 for 5%),
-    matching your example XML.
-    """
-    pct = frac * 100.0
-    # Avoid trailing .0 where possible.
-    return f"{pct:.12g}"
-
-
 @dataclass(frozen=True)
-class EliteRun:
+class RunMeasurement:
     id: int
     fitness: float | None
     accuracy: float | None
 
-    def offset(self, amount: int) -> EliteRun:
-        return EliteRun(self.id + amount, self.fitness, self.accuracy)
+    def offset(self, amount: int) -> RunMeasurement:
+        return RunMeasurement(self.id + amount, self.fitness, self.accuracy)
 
-    def sort_key(self) -> tuple[float, float]:
-        """Returns a key that places missing or non-finite values last."""
-        fitness = (self.fitness if self.fitness is not None
-                   and math.isfinite(self.fitness) else float("-inf"))
-        accuracy = (self.accuracy if self.accuracy is not None
-                    and math.isfinite(self.accuracy) else float("-inf"))
-        return fitness, accuracy
+    def sort_key(self) -> tuple[bool, float, bool, float, int]:
+        """Returns a key placing missing or non-finite values last."""
+        fit_ok = self.fitness is not None and math.isfinite(self.fitness)
+        acc_ok = self.accuracy is not None and math.isfinite(self.accuracy)
+        fit = self.fitness if fit_ok else 0.0
+        acc = self.accuracy if acc_ok else 0.0
+        return (fit_ok, fit, acc_ok, acc, -self.id)
 
 
 @dataclass(frozen=True)
-class Elite:
-    percentile: float
-    runs: list[EliteRun]
+class RunMeasurements:
+    runs: list[RunMeasurement]
 
     @classmethod
     def parse(cls, summary: ET.Element, runs: int, *,
-              file: Path) -> Elite | None:
-        elite_node = summary.find("elite")
-        if elite_node is None:
+              file: Path) -> RunMeasurements | None:
+        rm_node = summary.find("run_measurements")
+        if rm_node is None:
             return None
 
-        items: list[EliteRun] = []
-        for run_node in elite_node.findall("run"):
+        items: list[RunMeasurement] = []
+        for run_node in rm_node.findall("run"):
             raw_id = run_node.get("id")
             if raw_id is None:
                 raise UltraParseError(
-                    f"{file}: <elite><run> missing required attribute 'id'")
+                    f"{file}: <run_measurements><run> missing required "
+                    "attribute 'id'")
             try:
                 run_id = int(raw_id)
             except ValueError as e:
                 raise UltraParseError(
-                    f"{file}: elite run id is not an int: {raw_id!r}") from e
+                    f"{file}: run_measurements run id is not an int: "
+                    f"{raw_id!r}") from e
 
             if run_id < 0 or run_id >= runs:
                 raise UltraParseError(
-                    f"{file}: elite run id out of range: {run_id} "
+                    f"{file}: run_measurements run id out of range: {run_id} "
                     f"(runs={runs})")
 
             fitness = cls._optional_float(run_node, "fitness", file)
             accuracy = cls._optional_float(run_node, "accuracy", file)
-            items.append(EliteRun(run_id, fitness, accuracy))
+            items.append(RunMeasurement(run_id, fitness, accuracy))
 
         ids = [item.id for item in items]
         if len(set(ids)) != len(ids):
-            raise UltraParseError(f"{file}: duplicate ids in <elite>")
+            raise UltraParseError(
+                f"{file}: duplicate ids in <run_measurements>")
 
-        return cls(_parse_percentile_attr(elite_node, file=file), items)
+        return cls(items)
 
     @staticmethod
     def _optional_float(node: ET.Element, name: str,
@@ -203,52 +172,24 @@ class Elite:
             return float(value.text.strip())
         except ValueError as e:
             raise UltraParseError(
-                f"{file}: elite/{name} is not a float: {value.text!r}") from e
+                f"{file}: run_measurements/{name} is not a float: "
+                f"{value.text!r}") from e
 
     @classmethod
-    def merge(cls, first: Elite | None, second: Elite | None, *,
-              offset: int, total_runs: int) -> Elite | None:
-        if first is None and second is None:
+    def merge(cls, first: RunMeasurements | None,
+              second: RunMeasurements | None, *,
+              offset: int) -> RunMeasurements | None:
+        if first is None or second is None:
             return None
 
-        if first is not None:
-            percentile = first.percentile
-        else:
-            assert second is not None
-            percentile = second.percentile
-        if (first is not None and second is not None
-                and abs(first.percentile - second.percentile) > 1e-12):
-            raise UltraParseError(
-                "Elite percentile mismatch: "
-                f"{first.percentile} vs {second.percentile}")
-
-        candidates = list(first.runs) if first is not None else []
-        if second is not None:
-            candidates.extend(run.offset(offset) for run in second.runs)
-
-        if percentile == 0.0:
-            return cls(percentile, [])
-
-        count = math.ceil(total_runs * percentile)
-        candidates.sort(key=EliteRun.sort_key, reverse=True)
-
-        selected: list[EliteRun] = []
-        seen: set[int] = set()
-        for run in candidates:
-            if run.id in seen:
-                continue
-            seen.add(run.id)
-            selected.append(run)
-            if len(selected) >= count:
-                break
-
-        return cls(percentile, selected)
+        merged = list(first.runs) + [run.offset(offset) for run in second.runs]
+        merged.sort(key=RunMeasurement.sort_key, reverse=True)
+        return cls(merged)
 
     def append_xml(self, summary: ET.Element) -> None:
-        elite = ET.SubElement(summary, "elite")
-        elite.set("percentile", _format_percentile_attr(self.percentile))
+        rm = ET.SubElement(summary, "run_measurements")
         for run in self.runs:
-            run_node = ET.SubElement(elite, "run", id=str(run.id))
+            run_node = ET.SubElement(rm, "run", id=str(run.id))
             if run.fitness is not None:
                 ET.SubElement(run_node, "fitness").text = (
                     f"{run.fitness:.12g}"
@@ -279,7 +220,7 @@ class Summary:
     std: float
     best: Best
     solutions: list[int]
-    elite: Elite | None
+    run_measurements: RunMeasurements | None
 
     @classmethod
     def parse(cls, path: Path) -> Summary:
@@ -327,7 +268,7 @@ class Summary:
         best = cls._parse_best(summary, runs, path)
         solutions = cls._parse_solutions(summary, runs, path)
         return cls(runs, elapsed, success, mean, std, best, solutions,
-                   Elite.parse(summary, runs, file=path))
+                   RunMeasurements.parse(summary, runs, file=path))
 
     @staticmethod
     def _parse_best(summary: ET.Element, runs: int, path: Path) -> Best:
@@ -403,9 +344,9 @@ class Summary:
                 other.mean, other.std, other.runs),
             best=best,
             solutions=solutions,
-            elite=Elite.merge(
-                self.elite, other.elite,
-                offset=self.runs, total_runs=runs),
+            run_measurements=RunMeasurements.merge(
+                self.run_measurements, other.run_measurements,
+                offset=self.runs),
         )
 
     def to_xml(self) -> str:
@@ -432,8 +373,8 @@ class Summary:
         for run in self.solutions:
             ET.SubElement(solutions, "run").text = str(run)
 
-        if self.elite is not None:
-            self.elite.append_xml(summary)
+        if self.run_measurements is not None:
+            self.run_measurements.append_xml(summary)
 
         ET.indent(ultra, space="  ")
         return sign_etree_xml(

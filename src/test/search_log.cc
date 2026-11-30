@@ -19,6 +19,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "third_party/doctest/doctest.h"
 
+#include <array>
+
 namespace fs = std::filesystem;
 
 TEST_SUITE("SEARCH LOG")
@@ -129,27 +131,81 @@ TEST_CASE_FIXTURE(fixture1, "Saving summary")
 
   const auto fn(search_log::default_summary_file);
 
-  const auto cleanup([&fn]
+  struct file_guard
   {
-    if (fs::exists(fn))
-      fs::remove(fn);
-  });
-
-  test_evaluator<gp::individual> eva(test_evaluator_type::realistic);
+    const char *path;
+    ~file_guard()
+    {
+      std::error_code ec;
+      fs::remove(path, ec);
+    }
+  } guard{fn};
 
   search_log logger;
   logger.summary_file_path = search_log::default_summary_file;
 
-  const auto best_ind = gp::individual(prob);
-  model_measurements<double> mm;
-  mm.fitness = eva(best_ind);
+  bool classification(false);
+  SUBCASE("Regression") {}
+  SUBCASE("Classification") { classification = true; }
+
+  random::engine().seed(1973);
+  const gp::individual best_ind(prob);
+  const std::array fitness {-2.0, -1.0, -3.0};
+  const std::array accuracy {0.8, 0.95, 0.7};
 
   search_stats<gp::individual, double> stats;
-  stats.update(gp::individual(prob), mm, 1000ms);
-  logger.save_summary(stats, {});
+  for (unsigned i(0); i < fitness.size(); ++i)
+  {
+    model_measurements<double> mm;
+    mm.fitness = fitness[i];
+    if (classification)
+      mm.accuracy = accuracy[i];
+    stats.update(best_ind, mm, 1000ms);
+  }
+
+  model_measurements<double> threshold;
+  threshold.fitness = -1.5;
+  logger.save_summary(stats, threshold);
 
   CHECK(fs::exists(fn));
-  cleanup();
+
+  tinyxml2::XMLDocument doc;
+  REQUIRE(doc.LoadFile(fn) == tinyxml2::XML_SUCCESS);
+  const auto *root(doc.FirstChildElement("ultra"));
+  REQUIRE(root);
+  const auto *summary(root->FirstChildElement("summary"));
+  REQUIRE(summary);
+  const auto *runs_el(summary->FirstChildElement("runs"));
+  REQUIRE(runs_el);
+  CHECK(runs_el->UnsignedText() == 3);
+  const auto *success_el(summary->FirstChildElement("success_rate"));
+  REQUIRE(success_el);
+  CHECK(success_el->DoubleText() == doctest::Approx(1.0 / 3.0));
+  CHECK_FALSE(summary->FirstChildElement("elite"));
+
+  const auto *measurements(summary->FirstChildElement("run_measurements"));
+  REQUIRE(measurements);
+  const auto *run(measurements->FirstChildElement("run"));
+  for (const auto id : {1u, 0u, 2u})
+  {
+    REQUIRE(run);
+    CHECK(run->UnsignedAttribute("id") == id);
+    REQUIRE(run->FirstChildElement("fitness"));
+    CHECK(run->FirstChildElement("fitness")->DoubleText()
+          == doctest::Approx(fitness[id]));
+
+    if (classification)
+    {
+      REQUIRE(run->FirstChildElement("accuracy"));
+      CHECK(run->FirstChildElement("accuracy")->DoubleText()
+            == doctest::Approx(accuracy[id]));
+    }
+    else
+      CHECK_FALSE(run->FirstChildElement("accuracy"));
+
+    run = run->NextSiblingElement("run");
+  }
+  CHECK_FALSE(run);
 }
 
 }  // TEST_SUITE

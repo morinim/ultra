@@ -21,6 +21,8 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
+#include <compare>
 #include <expected>
 #include <format>
 #include <fstream>
@@ -50,6 +52,102 @@ fs::path build_path(fs::path base_dir, fs::path f)
     base_dir = "./";
 
   return base_dir / f.lexically_normal();
+}
+
+namespace
+{
+
+[[nodiscard]] bool is_finite_fitness(
+  const std::optional<ultra::fitnd> &f) noexcept
+{
+  return f && !f->empty()
+         && std::ranges::all_of(*f, [](double v) { return std::isfinite(v); });
+}
+
+[[nodiscard]] bool is_finite_accuracy(const std::optional<double> &a) noexcept
+{
+  return a && std::isfinite(*a);
+}
+
+[[nodiscard]] bool rank_better(
+  const summary_data::run_measurement &lhs,
+  const summary_data::run_measurement &rhs) noexcept
+{
+  const auto &[lhs_id, lhs_m] = lhs;
+  const auto &[rhs_id, rhs_m] = rhs;
+
+  const bool l_fit_ok(is_finite_fitness(lhs_m.fitness));
+  const bool r_fit_ok(is_finite_fitness(rhs_m.fitness));
+  if (l_fit_ok != r_fit_ok)
+    return l_fit_ok;
+
+  if (l_fit_ok)
+  {
+    const auto ord(*lhs_m.fitness <=> *rhs_m.fitness);
+    if (ord == std::partial_ordering::greater)
+      return true;
+    if (ord == std::partial_ordering::less)
+      return false;
+  }
+
+  const bool l_acc_ok(is_finite_accuracy(lhs_m.accuracy));
+  const bool r_acc_ok(is_finite_accuracy(rhs_m.accuracy));
+  if (l_acc_ok != r_acc_ok)
+    return l_acc_ok;
+
+  if (l_acc_ok)
+  {
+    if (*lhs_m.accuracy > *rhs_m.accuracy)
+      return true;
+    if (*rhs_m.accuracy > *lhs_m.accuracy)
+      return false;
+  }
+
+  return lhs_id < rhs_id;
+}
+
+void parse_run_measurements(const tinyxml2::XMLElement *parent,
+                            std::vector<summary_data::run_measurement> &out)
+{
+  if (!parent)
+    return;
+
+  auto auto_id(std::numeric_limits<unsigned>::max() / 2);
+
+  for (const auto *run_el(parent->FirstChildElement("run"));
+       run_el;
+       run_el = run_el->NextSiblingElement("run"))
+  {
+    unsigned id;
+    if (const auto id_rc(run_el->QueryUnsignedAttribute("id", &id));
+        id_rc != tinyxml2::XML_SUCCESS)
+      id = ++auto_id;  // fallback
+
+    ultra::model_measurements<ultra::fitnd> mm;
+
+    if (const auto *e = run_el->FirstChildElement("fitness"))
+      if (const char *txt = e->GetText())
+      {
+        std::istringstream ss(txt);
+        if (ultra::fitnd f; ss >> f)
+          mm.fitness = std::move(f);
+      }
+
+    if (const auto *e = run_el->FirstChildElement("accuracy"))
+      mm.accuracy = e->DoubleText(0.0);
+
+    out.emplace_back(id, std::move(mm));
+  }
+
+  std::ranges::sort(out, rank_better);
+}
+
+}  // namespace
+
+std::span<const summary_data::run_measurement>
+summary_data::top_runs(std::size_t count) const noexcept
+{
+  return {run_measurements.data(), std::min(count, run_measurements.size())};
 }
 
 bool summary_data::check(const fs::path &xml_fn, tinyxml2::XMLDocument &doc)
@@ -121,39 +219,9 @@ summary_data::summary_data(const tinyxml2::XMLDocument &doc)
       best_prg = e->GetText();
   }
 
-  {
-    const auto h_elite(h_summary.FirstChildElement("elite"));
-
-    auto auto_id(std::numeric_limits<decltype(runs)>::max() / 2);
-
-    if (const auto *elite_el = h_elite.ToElement())
-    {
-      for (const auto *run_el(elite_el->FirstChildElement("run"));
-           run_el;
-           run_el = run_el->NextSiblingElement("run"))
-      {
-        unsigned id;
-        if (const auto id_rc(run_el->QueryUnsignedAttribute("id", &id));
-            id_rc != tinyxml2::XML_SUCCESS)
-          id = ++auto_id;  // fallback
-
-        ultra::model_measurements<ultra::fitnd> mm;
-
-        if (const auto *e = run_el->FirstChildElement("fitness"))
-          if (const char *txt = e->GetText())
-          {
-            std::istringstream ss(txt);
-            if (ultra::fitnd f; ss >> f)
-              mm.fitness = std::move(f);
-          }
-
-        if (const auto *e = run_el->FirstChildElement("accuracy"))
-          mm.accuracy = e->DoubleText(0.0);
-
-        elite.emplace_back(id, std::move(mm));
-      }
-    }
-  }
+  if (const auto *rm_el =
+        h_summary.FirstChildElement("run_measurements").ToElement())
+    parse_run_measurements(rm_el, run_measurements);
 }
 
 namespace rs
@@ -462,12 +530,14 @@ namespace
   out.fit_std_dev = summary.fit_std_dev.size() ? summary.fit_std_dev[0] : qnan;
   out.best_prg = summary.best_prg;
 
-  out.elite.reserve(summary.elite.size());
-  for (const auto &[id, measurements] : summary.elite)
+  const auto top(summary.top_runs());
+  out.elite.reserve(top.size());
+  for (const auto &[id, measurements] : top)
   {
     out.elite.push_back({
       .id = id,
-      .fit = measurements.fitness ? (*measurements.fitness)[0] : qnan,
+      .fit = measurements.fitness && !measurements.fitness->empty()
+             ? (*measurements.fitness)[0] : qnan,
       .acc = measurements.accuracy ? *measurements.accuracy : qnan
     });
   }

@@ -363,8 +363,9 @@ TEST_CASE("JavaScript tooltip renderers reflect comparisons, timings and missing
   {
     const double fit(-static_cast<double>(k) * 0.01);
     const double acc(0.99 - static_cast<double>(k) * 0.01);
-    elite_coll[0].current.elite.push_back({k + 1, {{fit}, acc}});
-    elite_coll[0].reference.elite.push_back({k + 100, {{fit - 0.02}, acc}});
+    elite_coll[0].current.run_measurements.push_back({k + 1, {{fit}, acc}});
+    elite_coll[0].reference.run_measurements.push_back(
+      {k + 100, {{fit - 0.02}, acc}});
   }
   write_case("elite_cap", elite_coll, rs::exec_mode::summary);
 
@@ -475,7 +476,7 @@ TEST_CASE("HTML report serializes snapshot and escapes unsafe strings")
   collection[0].current.fit_mean = {0.75};
   collection[0].current.fit_std_dev = {0.125};
   collection[0].current.best_fit = {0.95};
-  collection[0].current.elite = {{3u, {{0.95}, 0.875}}};
+  collection[0].current.run_measurements = {{3u, {{0.95}, 0.875}}};
 
   collection[1].activity = std::make_shared<rs::dataset_activity>();
   collection[1].activity->set(rs::task_state::failed,
@@ -604,8 +605,11 @@ TEST_CASE("Summary HTML export loads XML files and writes report")
     "<distributions><fitness><mean>0.8</mean>"
     "<standard_deviation>0.05</standard_deviation></fitness></distributions>"
     "<best><fitness>0.99</fitness><code>x + 1</code></best>"
-    "<elite><run id=\"2\"><fitness>0.99</fitness>"
-    "<accuracy>0.95</accuracy></run></elite>"
+    "<run_measurements>"
+    "<run id=\"0\"><fitness>0.80</fitness><accuracy>0.75</accuracy></run>"
+    "<run id=\"2\"><fitness>0.99</fitness><accuracy>0.95</accuracy></run>"
+    "<run id=\"1\"><fitness>0.99</fitness><accuracy>0.85</accuracy></run>"
+    "</run_measurements>"
     "</summary><checksum>00000000</checksum></ultra>"));
   std::ofstream(xml_path, std::ios::binary) << xml;
 
@@ -623,6 +627,10 @@ TEST_CASE("Summary HTML export loads XML files and writes report")
   CHECK(written.contains("\"name\":\"iris\""));
   CHECK(written.contains("\"current\":{\"runs\":4"));
   CHECK(written.contains("\"best_prg\":\"x + 1\""));
+  CHECK(written.contains(
+    "\"elite\":[{\"id\":2,\"fit\":0.99,\"acc\":0.95},"
+    "{\"id\":1,\"fit\":0.99,\"acc\":0.85},"
+    "{\"id\":0,\"fit\":0.8,\"acc\":0.75}]"));
 
   CHECK_FALSE(rs::summary::start({
     .collection = rs::setup_collection(temp_dir.path, {}, rs::exec_mode::summary),
@@ -882,6 +890,75 @@ TEST_CASE("CLI defaults place HTML reports in each command directory and honor -
     }));
     REQUIRE(empty_cmd);
     CHECK(std::get<rs::summary::options>(*empty_cmd).html_output.empty());
+  }
+}
+
+TEST_CASE("summary_data ranks run_measurements and takes top 10 runs")
+{
+  SUBCASE("run_measurements are sorted best-first and sliced by count")
+  {
+    const std::string xml(
+      "<ultra><summary><runs>4</runs>"
+      "<run_measurements>"
+      "<run id=\"0\"><fitness>-2.0</fitness><accuracy>0.8</accuracy></run>"
+      "<run id=\"3\"><fitness>-1.0</fitness><accuracy>0.7</accuracy></run>"
+      "<run id=\"1\"><fitness>-1.0</fitness><accuracy>0.95</accuracy></run>"
+      "<run id=\"2\"><fitness>-3.0</fitness><accuracy>0.9</accuracy></run>"
+      "</run_measurements>"
+      "</summary></ultra>");
+
+    tinyxml2::XMLDocument doc;
+    REQUIRE(doc.Parse(xml.data(), xml.size()) == tinyxml2::XML_SUCCESS);
+
+    const summary_data summary(doc);
+    REQUIRE(summary.run_measurements.size() == 4);
+    CHECK(summary.run_measurements[0].first == 1);
+    CHECK(summary.run_measurements[1].first == 3);
+    CHECK(summary.run_measurements[2].first == 0);
+    CHECK(summary.run_measurements[3].first == 2);
+
+    const auto top10(summary.top_runs());
+    REQUIRE(top10.size() == 4);
+    CHECK(top10[0].first == 1);
+    CHECK(top10[3].first == 2);
+
+    const auto top2(summary.top_runs(2));
+    REQUIRE(top2.size() == 2);
+    CHECK(top2[0].first == 1);
+    CHECK(top2[1].first == 3);
+
+    CHECK(summary.top_runs(0).empty());
+  }
+
+  SUBCASE("more than 10 runs are capped at 10 by default")
+  {
+    summary_data summary;
+    summary.runs = 15;
+    for (unsigned i(0); i < 15; ++i)
+      summary.run_measurements.push_back({i, {{-static_cast<double>(i)}, 0.9}});
+
+    const auto top(summary.top_runs());
+    REQUIRE(top.size() == 10);
+    CHECK(top.front().first == 0);
+    CHECK(top.back().first == 9);
+  }
+
+  SUBCASE("legacy elite block without run_measurements is ignored")
+  {
+    const std::string xml(
+      "<ultra><summary><runs>40</runs>"
+      "<elite percentile=\"5\">"
+      "<run id=\"2\"><fitness>-1.0</fitness><accuracy>0.95</accuracy></run>"
+      "<run id=\"7\"><fitness>-1.5</fitness><accuracy>0.90</accuracy></run>"
+      "</elite>"
+      "</summary></ultra>");
+
+    tinyxml2::XMLDocument doc;
+    REQUIRE(doc.Parse(xml.data(), xml.size()) == tinyxml2::XML_SUCCESS);
+
+    const summary_data summary(doc);
+    CHECK(summary.run_measurements.empty());
+    CHECK(summary.top_runs().empty());
   }
 }
 

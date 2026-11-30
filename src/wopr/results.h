@@ -25,6 +25,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -40,11 +41,16 @@ namespace ultra::wopr
 
 struct summary_data
 {
+  using run_measurement =
+    std::pair<unsigned, ultra::model_measurements<ultra::fitnd>>;
+
   summary_data() = default;
   explicit summary_data(const tinyxml2::XMLDocument &);
   explicit summary_data(const std::filesystem::path &);
 
   [[nodiscard]] bool empty() const noexcept { return !runs; }
+  [[nodiscard]] std::span<const run_measurement> top_runs(
+    std::size_t = 10) const noexcept;
 
   [[nodiscard]] static bool check(const std::filesystem::path &,
                                   tinyxml2::XMLDocument &);
@@ -59,8 +65,7 @@ struct summary_data
   ultra::fitnd best_fit {-std::numeric_limits<double>::infinity()};
   std::string best_prg {};
 
-  std::vector<
-    std::pair<unsigned, ultra::model_measurements<ultra::fitnd>>> elite {};
+  std::vector<run_measurement> run_measurements {};
 };
 
 namespace rs

@@ -175,38 +175,18 @@ double search_stats<I, F>::success_rate(
 }
 
 ///
-/// Returns a view of the top-performing runs.
+/// Returns a view of all completed run summaries ordered from best to worst.
 ///
-/// \param[in] perc fraction of runs to include in the elite set
-///                 (`0.0 <= perc <= 1.0`)
-/// \return         span referencing the elite run summaries
-///
-/// The returned span contains the best runs according to
-/// `model_measurements<F>` ordering. Runs are sorted from best to worst,
-/// therefore the elite set corresponds to a prefix of the internal run
-/// summaries.
-///
-/// The number of runs returned is `ceil(runs() * perc)`.
-/// If no runs have been recorded or `perc` is zero, an empty span is
-/// returned.
+/// \return span referencing the stored run summaries
 ///
 /// \note
 /// The returned span remains valid only as long as the object is not modified.
 ///
 template<Individual I, Fitness F>
 std::span<const typename search_stats<I, F>::run_summary>
-search_stats<I, F>::elite_runs(double perc) const noexcept
+search_stats<I, F>::run_summaries() const noexcept
 {
-  Expects(in_0_1(perc));
-
-  const std::size_t total(stats_.size());
-  if (total == 0 || issmall(perc))
-    return {};
-
-  const auto n(static_cast<std::size_t>(
-    std::ceil(static_cast<double>(total) * perc)));
-
-  return {stats_.data(), n};
+  return stats_;
 }
 
 #endif  // include guard
