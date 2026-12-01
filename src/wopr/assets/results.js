@@ -13,7 +13,7 @@
 (() => {
   const {
     data, state, initChart, h, makeCheckbox, makeCodeBlock,
-    primaryColor, barColor, renderAll, start
+    primaryColor, barColor, isTerminal, renderAll, start
   } = createDashboard({
     storagePrefix: "wopr-results:",
     initState: (d, s) => ({
@@ -167,6 +167,10 @@
     container.appendChild(box);
     const n = dsList.length;
     if (!n) return;
+    if (isTerminal()) {
+      renderMissileRuns(box);
+      return;
+    }
 
     const curRuns = dsList.map((d) => d.current.runs);
     const refRuns = dsList.map((d) => d.reference.runs);
@@ -219,6 +223,86 @@
       },
       series
     }));
+  }
+
+  function renderMissileRuns(box) {
+    box.style.minHeight = `${Math.max(310, dsList.length * 76 + 40)}px`;
+    initChart(box).setOption({
+      backgroundColor: "transparent",
+      animation: false,
+      grid: baseGrid({ left: 100, right: 12, top: 20, bottom: 20 }),
+      tooltip: {
+        trigger: "item",
+        formatter(params) {
+          const d = dsList[params.dataIndex];
+          const lines = [escapeHtml(d.name),
+            `Current: ${d.current.runs} / ${d.capacity_runs} runs`, escapeHtml(d.status)];
+          if (state.showRef) lines.push(`Reference: ${d.reference.runs} runs`);
+          return lines.join("<br>");
+        }
+      },
+      xAxis: { type: "value", min: 0, max: 1, show: false },
+      yAxis: {
+        type: "category", data: labels, inverse: true, position: "right",
+        axisLine: { show: false }, axisTick: { show: false },
+        axisLabel: { color: "#cfd8e3", width: 100, overflow: "truncate" }
+      },
+      series: [{
+        name: "Run trajectories",
+        type: "custom",
+        itemStyle: { color: barColor() },
+        encode: { x: 0, y: 1 },
+        data: dsList.map((d, i) => [
+          d.capacity_runs > 0 ? Math.max(0, Math.min(1, d.current.runs / d.capacity_runs)) : 0, i
+        ]),
+        renderItem(_params, api) {
+          const progress = api.value(0);
+          const index = api.value(1);
+          const d = dsList[index];
+          const origin = api.coord([0, index]);
+          const target = api.coord([1, index]);
+          const height = Math.min(48, Math.abs(api.size([0, 1])[1]) * 0.65);
+          const point = (t) => [
+            origin[0] + (target[0] - origin[0]) * t,
+            origin[1] + height / 2 - 4 * height * t * (1 - t)
+          ];
+          const path = (end) => Array.from({ length: 65 }, (_, i) => point(end * i / 64));
+          const tip = point(progress);
+          const angle = Math.atan2(-4 * height * (1 - 2 * progress), target[0] - origin[0]);
+          const missilePoint = (x, y) => [
+            tip[0] + x * Math.cos(angle) - y * Math.sin(angle),
+            tip[1] + x * Math.sin(angle) + y * Math.cos(angle)
+          ];
+          const color = d.status === "Failed" ? "#ff6666" : barColor();
+          return {
+            type: "group",
+            children: [
+              {
+                type: "polyline", shape: { points: path(1) },
+                style: { stroke: color, fill: null, opacity: 0.2, lineWidth: 1, lineDash: [4, 4] }
+              },
+              {
+                type: "polyline", shape: { points: path(progress) },
+                style: { stroke: color, fill: null, lineWidth: 2, shadowColor: color, shadowBlur: 5 }
+              },
+              {
+                type: "polygon",
+                shape: { points: [missilePoint(6, 0), missilePoint(-5, -4), missilePoint(-3, 0), missilePoint(-5, 4)] },
+                style: { fill: color }
+              },
+              {
+                type: "text",
+                style: {
+                  x: origin[0] - 12, y: origin[1], align: "right",
+                  text: `${Math.round(progress * 100)}%\n${d.current.runs}/${d.capacity_runs}`,
+                  fill: color, font: "12px monospace", verticalAlign: "middle", lineHeight: 16
+                }
+              }
+            ]
+          };
+        }
+      }]
+    });
   }
 
   function successRateTooltipHtml(i) {

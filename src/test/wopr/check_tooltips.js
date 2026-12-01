@@ -175,6 +175,58 @@ for (const name of ["tpr_done20", "tpr_done21"]) {
     "expected 10% yAxis boundaryGap on elite chart");
 }
 
+// Terminal RUNS trajectories follow completed runs and survive theme changes.
+{
+  runHtml("sr_default");
+  const datasets = JSON.parse(dataEl.textContent).datasets;
+  charts.length = 0;
+  themeButton.onclick();
+  const option = charts[0].getOption();
+  const trajectory = option.series[0];
+  assert(trajectory.type === "custom" && trajectory.data.length === datasets.length,
+    "terminal RUNS must draw one trajectory per dataset");
+  function draw(index) {
+    return trajectory.renderItem({}, {
+      value: (i) => trajectory.data[index][i],
+      coord: ([x, y]) => [300 * x, 100 * y],
+      size: () => [300, 100]
+    });
+  }
+  const half = draw(0);
+  const outline = half.children[0].shape.points;
+  const trail = half.children[1].shape.points;
+  assert(trajectory.data[0][0] === 0.5, "10 of 20 runs must give half progress");
+  assert(trail[trail.length - 1][0] === 150 && trail[trail.length - 1][1] < trail[0][1],
+    "half progress must put the missile at the parabola's apex");
+  assert(outline[0][1] === outline[outline.length - 1][1],
+    "full trajectory must return to launch height");
+  const pending = draw(1).children[1].shape.points;
+  assert(pending.every((p) => p[0] === 0), "pending dataset must remain at launch");
+  assert(option.tooltip[0].formatter({ dataIndex: 0 }).includes("Reference: 20 runs"),
+    "terminal trajectories must retain reference run counts in tooltips");
+  charts.length = 0;
+  themeButton.onclick();
+  assert(charts[0].getOption().series[0].type === "bar",
+    "leaving terminal mode must restore run bars");
+
+  runHtml("tpr_done21");
+  charts.length = 0;
+  themeButton.onclick();
+  assert(charts[0].getOption().series[0].data[0][0] === 1,
+    "runs beyond the target must stop at the end of the trajectory");
+
+  runHtml("live_ui");
+  charts.length = 0;
+  themeButton.onclick();
+  const live = charts[0].getOption().series[0];
+  const liveDatasets = JSON.parse(dataEl.textContent).datasets;
+  const failed = liveDatasets.findIndex((d) => d.status === "Failed");
+  assert(failed >= 0 && live.data[failed][0] < 1,
+    "failed datasets must preserve their actual completed-run progress");
+  assert(live.data.every(([p]) => Number.isFinite(p) && p >= 0 && p <= 1),
+    "all trajectories must have finite, bounded progress");
+}
+
 // Shared range drawing must preserve the results plot's vertical caps.
 {
   runHtml("fitness_single_run");

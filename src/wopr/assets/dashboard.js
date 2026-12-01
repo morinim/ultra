@@ -289,6 +289,6 @@ function createDashboard(cfg) {
   return {
     data, state, saveState, charts, disposeCharts, initChart, h,
     makeCheckbox, makeCodeBlock,
-    primaryColor, barColor, primaryFill, renderAll, start
+    primaryColor, barColor, primaryFill, isTerminal: () => terminal.isActive(), renderAll, start
   };
 }
