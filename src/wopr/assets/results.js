@@ -10,6 +10,126 @@
  *  You can obtain one at http://mozilla.org/MPL/2.0/
  */
 
+function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true } = {}) {
+  const thresholds = { acc: d.threshold_accuracy, fit: d.threshold_fitness };
+  const metrics = ["acc", "fit"].filter((key) => Number.isFinite(thresholds[key]));
+  if (!metrics.length) {
+    return {
+      available: false,
+      reason: "No configured threshold is available for this dataset.",
+      metrics: [],
+      metric: null,
+      other: null,
+      configured: null,
+      otherConfigured: null,
+      min: null,
+      max: null,
+      thresholds: [],
+      unavailable: [],
+      curves: []
+    };
+  }
+
+  const metric = metrics.includes(requestedMetric) ? requestedMetric : metrics[0];
+  const scale = metric === "acc" ? 100 : 1;
+  const configured = thresholds[metric] * scale;
+  const other = metric === "acc" ? "fit" : "acc";
+  const otherConfigured = Number.isFinite(thresholds[other])
+    ? thresholds[other] * (other === "acc" ? 100 : 1)
+    : null;
+
+  const sides = [["Current", d.current]];
+  if (showRef) sides.push(["Reference", d.reference]);
+
+  const unavailable = [];
+  const rawCurves = [];
+  for (const [name, side] of sides) {
+    const measurements = (side && side.run_measurements) || [];
+    const complete = Boolean(
+      side && side.runs > 0 && measurements.length === side.runs &&
+      measurements.every((m) => metrics.every((key) => Number.isFinite(m[key])))
+    );
+    if (!complete) {
+      unavailable.push({
+        name,
+        reason: !side || side.runs === 0
+          ? (name === "Reference" ? "no reference." : "awaiting results.")
+          : "sensitivity requires complete per-run measurements."
+      });
+      continue;
+    }
+
+    const values = measurements
+      .filter((m) => !Number.isFinite(thresholds[other]) || m[other] >= thresholds[other])
+      .map((m) => m[metric] * scale)
+      .sort((a, b) => a - b);
+
+    // Lower bound retains runs exactly equal to the selected threshold.
+    const countAt = (threshold) => {
+      let lo = 0;
+      let hi = values.length;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (values[mid] < threshold) lo = mid + 1;
+        else hi = mid;
+      }
+      return values.length - lo;
+    };
+    const rateAt = (threshold) => 100 * countAt(threshold) / side.runs;
+    rawCurves.push({ name, runs: side.runs, values, countAt, rateAt });
+  }
+
+  if (!rawCurves.length) {
+    return {
+      available: false,
+      reason: null,
+      metrics,
+      metric,
+      other,
+      configured,
+      otherConfigured,
+      min: null,
+      max: null,
+      thresholds: [],
+      unavailable,
+      curves: []
+    };
+  }
+
+  const allValues = rawCurves.flatMap((c) => c.values).concat(configured);
+  const lo = allValues.reduce((a, b) => Math.min(a, b));
+  const hi = allValues.reduce((a, b) => Math.max(a, b));
+  const padding = (hi - lo || Math.abs(configured) || 1) * 0.05;
+  const min = metric === "acc" ? Math.max(0, lo - padding) : lo - padding;
+  const max = metric === "acc" ? Math.min(100, hi + padding) : hi + padding;
+  const thresholdsToPlot = Array.from(new Set([min, ...allValues, max])).sort((a, b) => a - b);
+
+  const curves = rawCurves.map((c) => ({
+    name: c.name,
+    runs: c.runs,
+    points: thresholdsToPlot.map((t) => [t, c.rateAt(t)]),
+    configuredCount: c.countAt(configured),
+    configuredRate: c.rateAt(configured),
+    countAt: c.countAt,
+    rateAt: c.rateAt
+  }));
+
+  return {
+    available: true,
+    reason: null,
+    metrics,
+    metric,
+    other,
+    configured,
+    otherConfigured,
+    min,
+    max,
+    thresholds: thresholdsToPlot,
+    unavailable,
+    curves
+  };
+}
+
 (() => {
   const {
     data, state, initChart, h, makeCheckbox, makeCodeBlock,
@@ -17,9 +137,14 @@
   } = createDashboard({
     storagePrefix: "wopr-results:",
     initState: (d, s) => ({
-      showRef: s.showRef !== undefined ? s.showRef : d.references_available
+      showRef: s.showRef !== undefined ? s.showRef : d.references_available,
+      sensitivityDataset: s.sensitivityDataset ?? null,
+      sensitivityMetric: s.sensitivityMetric || "acc"
     }),
-    serializeState: (s) => ({ showRef: s.showRef }),
+    serializeState: (s) => ({
+      showRef: s.showRef, sensitivityDataset: s.sensitivityDataset,
+      sensitivityMetric: s.sensitivityMetric
+    }),
     appendControls: (controls) => {
       if (!data.references_available) return;
       controls.appendChild(makeCheckbox("reference values", state.showRef, (checked) => {
@@ -93,7 +218,7 @@
       { key: "elite", title: "ELITE RUNS", label: "elite", render: renderElite },
       { key: "details", label: "best programs", standalone: true }
     ],
-    afterRender: () => renderDetails()
+    afterRender: () => { renderSensitivity(); renderDetails(); }
   });
 
   const dsList = data.datasets || [];
@@ -338,18 +463,128 @@
   }
 
   function renderSuccessRate(container) {
+    if (!dsList.length) {
+      container.appendChild(h("div", { className: "chart-box" }));
+      return;
+    }
+    const controls = h("label", { className: "note" }, "Threshold sensitivity: ");
+    const select = h("select", { "aria-label": "Dataset for threshold sensitivity" });
+    select.appendChild(h("option", { value: "" }, "Select a dataset (or click a bar)"));
+    dsList.forEach((d, i) => select.appendChild(h("option", { value: i }, d.name)));
+    const selected = dsList.findIndex((d) => d.name === state.sensitivityDataset);
+    select.value = selected < 0 ? "" : String(selected);
+    select.addEventListener("change", () => {
+      selectSensitivity(select.value === "" ? null : dsList[Number(select.value)].name);
+    });
+    controls.appendChild(select);
+    container.appendChild(controls);
     const box = h("div", { className: "chart-box" });
     container.appendChild(box);
-    if (!dsList.length) return;
 
     const currentData = dsList.map((d) => d.has_threshold && d.current.runs ? d.current.success_rate : null);
     const refData = dsList.map((d) => d.has_threshold && d.reference.runs ? d.reference.success_rate : null);
 
-    initChart(box).setOption(makeDatasetBarOption({
+    const chart = initChart(box);
+    chart.setOption(makeDatasetBarOption({
       yAxis: { name: "Success rate", min: 0, max: 100, axisLabel: { formatter: "{value}%" } },
       tooltipHtml: successRateTooltipHtml,
       series: makeBarSeries(currentData, refData)
     }));
+    chart.on("click", (params) => {
+      if (params.componentType !== "series") return;
+      selectSensitivity(dsList[params.dataIndex].name);
+    });
+  }
+
+  function selectSensitivity(name) {
+    state.sensitivityDataset = name;
+    renderAll();
+    if (name !== null) {
+      document.getElementById("sensitivity-panel")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    }
+  }
+
+  function renderSensitivity() {
+    const d = dsList.find((entry) => entry.name === state.sensitivityDataset);
+    if (!d || !data.show_success_rate || !state.visible.metric ||
+        (state.maximised && state.maximised !== "metric")) return;
+
+    const panel = h("article", { id: "sensitivity-panel", className: "panel", style: "grid-column: 1 / -1; min-height: 0;" });
+    const header = h("div", { className: "panel-header" });
+    header.appendChild(h("div", { className: "panel-title" }, `${d.name} — THRESHOLD SENSITIVITY`));
+    const close = h("button", { type: "button" }, "Close");
+    close.addEventListener("click", () => { state.sensitivityDataset = null; renderAll(); });
+    header.appendChild(close);
+    panel.appendChild(header);
+    const body = h("div", { className: "panel-body" });
+    panel.appendChild(body);
+    document.getElementById("dashboard").appendChild(panel);
+
+    const sens = computeSensitivity(d, {
+      metric: state.sensitivityMetric,
+      showRef: state.showRef
+    });
+    if (sens.reason) {
+      body.appendChild(h("p", { className: "note" }, sens.reason));
+      return;
+    }
+
+    const names = { acc: "Accuracy", fit: "Fitness" };
+    if (sens.metrics.length > 1) {
+      const label = h("label", { className: "note" }, "Vary threshold: ");
+      const select = h("select", { "aria-label": "Threshold criterion" });
+      for (const key of sens.metrics) select.appendChild(h("option", { value: key }, names[key]));
+      select.value = sens.metric;
+      select.addEventListener("change", () => { state.sensitivityMetric = select.value; renderAll(); });
+      label.appendChild(select);
+      body.appendChild(label);
+    }
+
+    const fixed = sens.otherConfigured !== null
+      ? ` ${names[sens.other]} remains ≥ ${fmtNum(sens.otherConfigured)}${sens.other === "acc" ? "%" : ""}.`
+      : "";
+    body.appendChild(h("p", { className: "note" },
+      `Completed runs only. Stricter thresholds are to the right.${fixed} Viewing this curve does not change the configured threshold.`));
+
+    for (const u of sens.unavailable) {
+      body.appendChild(h("p", { className: "note" }, `${u.name}: ${u.reason}`));
+    }
+    if (!sens.available) return;
+
+    const box = h("div", { className: "chart-box" });
+    body.appendChild(box);
+    initChart(box).setOption({
+      backgroundColor: "transparent",
+      animation: false,
+      grid: baseGrid({ bottom: 60 }),
+      legend: { top: 0, textStyle: { color: "#cfd8e3" } },
+      tooltip: {
+        trigger: "axis",
+        formatter(params) {
+          const threshold = params[0].value[0];
+          return [`Threshold: ${fmtNum(threshold)}${sens.metric === "acc" ? "% accuracy" : " fitness"}`,
+            ...sens.curves.map((c) => `${c.name}: ${c.rateAt(threshold).toFixed(1)}% (${c.countAt(threshold)} of ${c.runs} runs)`)
+          ].join("<br>");
+        }
+      },
+      xAxis: splitAxis({ name: `${names[sens.metric]} threshold${sens.metric === "acc" ? " (%)" : ""} → stricter`,
+        nameLocation: "middle", nameGap: 32, min: sens.min, max: sens.max }),
+      yAxis: splitAxis({ name: "Success rate", min: 0, max: 100, axisLabel: { formatter: "{value}%" } }),
+      series: sens.curves.map((c, i) => {
+        const color = c.name === "Reference" ? "#ff9f43" : primaryColor();
+        return {
+          name: c.name, type: "line", step: "start", showSymbol: false,
+          lineStyle: { color, type: c.name === "Reference" ? "dashed" : "solid" },
+          itemStyle: { color },
+          data: c.points,
+          markPoint: { symbol: "circle", symbolSize: 9,
+            label: { formatter: `${c.configuredRate.toFixed(1)}%`, position: "top" },
+            data: [{ coord: [sens.configured, c.configuredRate] }] },
+          markLine: i === 0 ? { symbol: "none", label: { formatter: `Configured: ${fmtNum(sens.configured)}${sens.metric === "acc" ? "%" : ""}` },
+            data: [{ xAxis: sens.configured }] } : undefined
+        };
+      })
+    });
   }
 
   function timePerRunTooltipHtml(i) {
@@ -508,8 +743,8 @@
     const pending = [];
 
     for (const d of dsList) {
-      const cur = d.current.elite || [];
-      const ref = d.reference.elite || [];
+      const cur = (d.current.run_measurements || []).slice(0, 10);
+      const ref = (d.reference.run_measurements || []).slice(0, 10);
       const rankCount = Math.max(cur.length, ref.length);
 
       const card = h("div", { className: "subplot" });

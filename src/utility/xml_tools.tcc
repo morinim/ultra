@@ -37,10 +37,12 @@ void set_text(tinyxml2::XMLPrinter &p, const char *e, const T &v)
 
   if constexpr (requires { std::string_view{v}; })
     s = std::string_view(v);  // safe for views/substrings
+  else if constexpr (std::floating_point<T>)
+    s = std::format("{}", v);
   else
   {
     std::ostringstream ss;
-    ss << v;
+    ss << std::setprecision(std::numeric_limits<double>::max_digits10) << v;
     s = ss.str();
   }
 

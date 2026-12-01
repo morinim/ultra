@@ -40,7 +40,7 @@ namespace
 
 }  // namespace
 
-static void append_json(std::string &out, const side_snapshot::elite_entry &e)
+static void append_json(std::string &out, const side_snapshot::run_entry &e)
 {
   json_object obj(out);
   obj.field("id", e.id);
@@ -57,7 +57,7 @@ static void append_json(std::string &out, const side_snapshot &side)
   obj.field("fit_best", side.fit_best);
   obj.field("fit_mean", side.fit_mean);
   obj.field("fit_std_dev", side.fit_std_dev);
-  obj.field("elite", side.elite);
+  obj.field("run_measurements", side.run_measurements);
   obj.field("best_prg", side.best_prg);
 }
 
@@ -67,6 +67,8 @@ static void append_json(std::string &out, const dataset_snapshot &ds)
   obj.field("name", ds.name);
   obj.field("capacity_runs", ds.capacity_runs);
   obj.field("has_threshold", ds.has_threshold);
+  obj.field("threshold_fitness", ds.threshold_fitness);
+  obj.field("threshold_accuracy", ds.threshold_accuracy);
   obj.field("remaining_label", ds.remaining_label);
   if (ds.status)
     obj.field("status", task_state_label(ds.status->state));

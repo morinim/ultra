@@ -165,6 +165,8 @@ TEST_CASE_FIXTURE(fixture1, "Saving summary")
 
   model_measurements<double> threshold;
   threshold.fitness = -1.5;
+  if (classification)
+    threshold.accuracy = 0.9999999;
   logger.save_summary(stats, threshold);
 
   CHECK(fs::exists(fn));
@@ -180,7 +182,24 @@ TEST_CASE_FIXTURE(fixture1, "Saving summary")
   CHECK(runs_el->UnsignedText() == 3);
   const auto *success_el(summary->FirstChildElement("success_rate"));
   REQUIRE(success_el);
-  CHECK(success_el->DoubleText() == doctest::Approx(1.0 / 3.0));
+  if (classification)
+    CHECK(success_el->DoubleText() == doctest::Approx(0.0));
+  else
+    CHECK(success_el->DoubleText() == doctest::Approx(1.0 / 3.0));
+  const auto *thr_el(summary->FirstChildElement("threshold"));
+  REQUIRE(thr_el);
+  REQUIRE(thr_el->FirstChildElement("fitness"));
+  CHECK(thr_el->FirstChildElement("fitness")->DoubleText()
+        == doctest::Approx(-1.5));
+  if (classification)
+  {
+    const auto *acc_el(thr_el->FirstChildElement("accuracy"));
+    REQUIRE(acc_el);
+    REQUIRE(acc_el->GetText());
+    CHECK(std::string_view(acc_el->GetText()) == "0.9999999");
+  }
+  else
+    CHECK_FALSE(thr_el->FirstChildElement("accuracy"));
   CHECK_FALSE(summary->FirstChildElement("elite"));
 
   const auto *measurements(summary->FirstChildElement("run_measurements"));

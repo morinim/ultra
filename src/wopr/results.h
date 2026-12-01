@@ -25,7 +25,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -49,8 +48,6 @@ struct summary_data
   explicit summary_data(const std::filesystem::path &);
 
   [[nodiscard]] bool empty() const noexcept { return !runs; }
-  [[nodiscard]] std::span<const run_measurement> top_runs(
-    std::size_t = 10) const noexcept;
 
   [[nodiscard]] static bool check(const std::filesystem::path &,
                                   tinyxml2::XMLDocument &);
@@ -67,6 +64,7 @@ struct summary_data
   ultra::fitnd best_fit {-std::numeric_limits<double>::infinity()};
   std::string best_prg {};
 
+  ultra::model_measurements<ultra::fitnd> threshold {};
   std::vector<run_measurement> run_measurements {};
 };
 
@@ -163,7 +161,7 @@ struct options
 
 struct side_snapshot
 {
-  struct elite_entry
+  struct run_entry
   {
     unsigned id {0};
     double fit {std::numeric_limits<double>::quiet_NaN()};
@@ -178,7 +176,7 @@ struct side_snapshot
   double fit_mean {std::numeric_limits<double>::quiet_NaN()};
   double fit_std_dev {std::numeric_limits<double>::quiet_NaN()};
 
-  std::vector<elite_entry> elite {};
+  std::vector<run_entry> run_measurements {};
   std::string best_prg {};
 };
 
@@ -187,6 +185,8 @@ struct dataset_snapshot
   std::string name {};
   unsigned capacity_runs {0};
   bool has_threshold {false};
+  double threshold_fitness {std::numeric_limits<double>::quiet_NaN()};
+  double threshold_accuracy {std::numeric_limits<double>::quiet_NaN()};
   std::string remaining_label {};
   std::optional<rs::task_status> status {};
 

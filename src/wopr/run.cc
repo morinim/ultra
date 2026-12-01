@@ -67,6 +67,10 @@ namespace
   ss << ultra::out::in_line << stats.best_individual();
   ret.best_prg = ss.str();
 
+  if (threshold.fitness)
+    ret.threshold.fitness = ultra::fitnd{*threshold.fitness};
+  ret.threshold.accuracy = threshold.accuracy;
+
   const auto summaries(stats.run_summaries());
   ret.run_measurements.reserve(summaries.size());
   for (const auto &e : summaries)

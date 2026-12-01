@@ -117,6 +117,57 @@ def _require_float(parent: ET.Element, path: str, *, file: Path) -> float:
     )
 
 
+def _optional_float(node: ET.Element, name: str, *,
+                    file: Path, scope: str) -> float | None:
+    value = node.find(name)
+    if value is None or value.text is None or not value.text.strip():
+        return None
+    return _parse_number(
+        value.text.strip(),
+        float,
+        file=file,
+        label=f"{scope}/{name}",
+    )
+
+
+@dataclass(frozen=True)
+class Threshold:
+    fitness: float | None
+    accuracy: float | None
+
+    @classmethod
+    def parse(cls, summary: ET.Element, *, file: Path) -> Threshold | None:
+        node = summary.find("threshold")
+        if node is None:
+            return None
+
+        fitness = _optional_float(
+            node, "fitness", file=file, scope="threshold"
+        )
+        accuracy = _optional_float(
+            node, "accuracy", file=file, scope="threshold"
+        )
+        if fitness is not None and not math.isfinite(fitness):
+            raise UltraParseError(
+                f"{file}: threshold/fitness must be finite, got {fitness}")
+        if accuracy is not None and (
+            not math.isfinite(accuracy) or not 0.0 <= accuracy <= 1.0
+        ):
+            raise UltraParseError(
+                f"{file}: threshold/accuracy out of range: {accuracy} "
+                "(expected 0..1)")
+        if fitness is None and accuracy is None:
+            return None
+        return cls(fitness, accuracy)
+
+    def append_xml(self, summary: ET.Element) -> None:
+        node = ET.SubElement(summary, "threshold")
+        if self.fitness is not None:
+            ET.SubElement(node, "fitness").text = repr(self.fitness)
+        if self.accuracy is not None:
+            ET.SubElement(node, "accuracy").text = repr(self.accuracy)
+
+
 @dataclass(frozen=True)
 class RunMeasurement:
     id: int
@@ -162,8 +213,12 @@ class RunMeasurements:
                     f"{file}: run_measurements run id out of range: {run_id} "
                     f"(runs={runs})")
 
-            fitness = cls._optional_float(run_node, "fitness", file)
-            accuracy = cls._optional_float(run_node, "accuracy", file)
+            fitness = _optional_float(
+                run_node, "fitness", file=file, scope="run_measurements"
+            )
+            accuracy = _optional_float(
+                run_node, "accuracy", file=file, scope="run_measurements"
+            )
             items.append(RunMeasurement(run_id, fitness, accuracy))
 
         ids = [item.id for item in items]
@@ -172,19 +227,6 @@ class RunMeasurements:
                 f"{file}: duplicate ids in <run_measurements>")
 
         return cls(items)
-
-    @staticmethod
-    def _optional_float(node: ET.Element, name: str,
-                        file: Path) -> float | None:
-        value = node.find(name)
-        if value is None or value.text is None or not value.text.strip():
-            return None
-        return _parse_number(
-            value.text.strip(),
-            float,
-            file=file,
-            label=f"run_measurements/{name}",
-        )
 
     @classmethod
     def merge(cls, first: RunMeasurements | None,
@@ -202,13 +244,9 @@ class RunMeasurements:
         for run in self.runs:
             run_node = ET.SubElement(rm, "run", id=str(run.id))
             if run.fitness is not None:
-                ET.SubElement(run_node, "fitness").text = (
-                    f"{run.fitness:.12g}"
-                )
+                ET.SubElement(run_node, "fitness").text = repr(run.fitness)
             if run.accuracy is not None:
-                ET.SubElement(run_node, "accuracy").text = (
-                    f"{run.accuracy:.12g}"
-                )
+                ET.SubElement(run_node, "accuracy").text = repr(run.accuracy)
 
 
 @dataclass(frozen=True)
@@ -232,6 +270,7 @@ class Summary:
     best: Best
     solutions: list[int]
     run_measurements: RunMeasurements | None
+    threshold: Threshold | None = None
 
     @classmethod
     def parse(cls, path: Path) -> Summary:
@@ -279,7 +318,8 @@ class Summary:
         best = cls._parse_best(summary, runs, path)
         solutions = cls._parse_solutions(summary, runs, path)
         return cls(runs, elapsed, success, mean, std, best, solutions,
-                   RunMeasurements.parse(summary, runs, file=path))
+                   RunMeasurements.parse(summary, runs, file=path),
+                   Threshold.parse(summary, file=path))
 
     @staticmethod
     def _parse_best(summary: ET.Element, runs: int, path: Path) -> Best:
@@ -338,6 +378,13 @@ class Summary:
             raise UltraParseError(
                 "Merged runs is 0; cannot compute merged statistics")
 
+        if self.threshold == other.threshold:
+            threshold = self.threshold
+        else:
+            raise UltraParseError(
+                "Cannot merge summaries with mismatched thresholds: "
+                f"{self.threshold} vs {other.threshold}")
+
         best = (self.best if self.best.fitness >= other.best.fitness
                 else other.best.offset(self.runs))
         solutions = self.solutions + [
@@ -358,6 +405,7 @@ class Summary:
             run_measurements=RunMeasurements.merge(
                 self.run_measurements, other.run_measurements,
                 offset=self.runs),
+            threshold=threshold,
         )
 
     def to_xml(self) -> str:
@@ -365,18 +413,19 @@ class Summary:
         summary = ET.SubElement(ultra, "summary")
         ET.SubElement(summary, "runs").text = str(self.runs)
         ET.SubElement(summary, "elapsed_time").text = str(self.elapsed)
-        ET.SubElement(summary, "success_rate").text = f"{self.success:.12g}"
+        ET.SubElement(summary, "success_rate").text = repr(self.success)
+
+        if self.threshold is not None:
+            self.threshold.append_xml(summary)
 
         distributions = ET.SubElement(summary, "distributions")
         fitness = ET.SubElement(distributions, "fitness")
-        ET.SubElement(fitness, "mean").text = f"{self.mean:.12g}"
-        ET.SubElement(fitness, "standard_deviation").text = (
-            f"{self.std:.12g}"
-        )
+        ET.SubElement(fitness, "mean").text = repr(self.mean)
+        ET.SubElement(fitness, "standard_deviation").text = repr(self.std)
 
         best = ET.SubElement(summary, "best")
-        ET.SubElement(best, "fitness").text = f"{self.best.fitness:.12g}"
-        ET.SubElement(best, "accuracy").text = f"{self.best.accuracy:.12g}"
+        ET.SubElement(best, "fitness").text = repr(self.best.fitness)
+        ET.SubElement(best, "accuracy").text = repr(self.best.accuracy)
         ET.SubElement(best, "run").text = str(self.best.run)
         ET.SubElement(best, "code").text = self.best.code
 

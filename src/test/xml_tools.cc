@@ -185,9 +185,11 @@ TEST_CASE("set_text - non-string values")
   tinyxml2::XMLPrinter pr;
 
   ultra::set_text(pr, "n", 42);
+  ultra::set_text(pr, "acc", 0.9999999);
 
   const std::string out(pr.CStr());
   CHECK(out.find("<n>42</n>") != std::string::npos);
+  CHECK(out.find("<acc>0.9999999</acc>") != std::string::npos);
 }
 
 struct streamy

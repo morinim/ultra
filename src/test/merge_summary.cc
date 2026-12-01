@@ -17,6 +17,7 @@
 #include "utility/xml_tools.h"
 
 #include <array>
+#include <bit>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -24,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <random>
 #include <sstream>
 #include <string>
@@ -263,7 +265,8 @@ struct rm_entry
   std::string xml, std::initializer_list<rm_entry> runs)
 {
   std::ostringstream rm;
-  rm << "    <run_measurements>\n";
+  rm << std::setprecision(std::numeric_limits<double>::max_digits10)
+     << "    <run_measurements>\n";
   for (const auto &r : runs)
     rm << "      <run id=\"" << r.id << "\"><fitness>" << r.fitness
        << "</fitness><accuracy>" << r.accuracy << "</accuracy></run>\n";
@@ -407,6 +410,68 @@ TEST_CASE("merges run_measurements, offsets ids, and orders best-first")
     run = run->NextSiblingElement("run");
   }
   CHECK(run == nullptr);
+
+  [[maybe_unused]] std::error_code ec;
+  fs::remove_all(tmp, ec);
+}
+
+TEST_CASE("merged run_measurements preserve round-trip precision")
+{
+  REQUIRE_MESSAGE(fs::exists(script),
+                  "Script not found at: " << script.string());
+
+  const auto tmp(make_temp_dir());
+  const auto a(tmp / "a.xml");
+  const auto b(tmp / "b.xml");
+  const auto out(tmp / "out.xml");
+  const auto err(tmp / "err.txt");
+
+  const auto with_thr([](std::string xml, const std::string &thr_block)
+  {
+    const auto pos(xml.find("<distributions>"));
+    REQUIRE(pos != std::string::npos);
+    xml.insert(pos, thr_block);
+    return xml;
+  });
+
+  const std::string thr("<threshold><accuracy>0.9999999999999</accuracy>"
+                        "</threshold>");
+  write_all(a, with_thr(add_run_measurements(
+                 make_input_xml(1, 1, 0.0, -1.0, 0.0, -1.0, 0.9999999999998,
+                                0, "A", {}),
+                 {{0, -1.2345678901234567, 0.9999999999998}}), thr));
+  write_all(b, with_thr(add_run_measurements(
+                 make_input_xml(1, 1, 0.0, -2.0, 0.0, -2.0, 0.9999999999997,
+                                0, "B", {}),
+                 {{0, -2.3456789012345678, 0.9999999999997}}), thr));
+
+  const int rc(run_cli(a, b, out, err));
+  CHECK_MESSAGE(rc == 0, "CLI failed; stderr:\n" << read_all(err));
+
+  XMLDocument doc;
+  REQUIRE(doc.LoadFile(out.string().c_str()) == tinyxml2::XML_SUCCESS);
+  auto *summary(require_child(doc.FirstChildElement("ultra"), "summary"));
+  auto *rm(require_child(summary, "run_measurements"));
+  auto *r0(require_child(rm, "run"));
+  auto *r1(r0->NextSiblingElement("run"));
+  REQUIRE(r1 != nullptr);
+
+  const double thr_acc(require_double(
+    require_child(require_child(summary, "threshold"), "accuracy")));
+  const double acc0(require_double(require_child(r0, "accuracy")));
+  const double acc1(require_double(require_child(r1, "accuracy")));
+  CHECK(std::bit_cast<std::uint64_t>(
+          require_double(require_child(r0, "fitness")))
+        == std::bit_cast<std::uint64_t>(-1.2345678901234567));
+  CHECK(std::bit_cast<std::uint64_t>(acc0)
+        == std::bit_cast<std::uint64_t>(0.9999999999998));
+  CHECK(std::bit_cast<std::uint64_t>(
+          require_double(require_child(r1, "fitness")))
+        == std::bit_cast<std::uint64_t>(-2.3456789012345678));
+  CHECK(std::bit_cast<std::uint64_t>(acc1)
+        == std::bit_cast<std::uint64_t>(0.9999999999997));
+  CHECK(acc0 < thr_acc);
+  CHECK(acc1 < thr_acc);
 
   [[maybe_unused]] std::error_code ec;
   fs::remove_all(tmp, ec);
@@ -627,6 +692,121 @@ TEST_CASE("CLI directory mode supports in-place merge into an input directory")
   auto *summary(require_child(doc.FirstChildElement("ultra"), "summary"));
   CHECK(require_ll(require_child(summary, "runs")) == 3);
   check_checksum_matches(merged_xml);
+
+  [[maybe_unused]] std::error_code ec;
+  fs::remove_all(tmp, ec);
+}
+
+TEST_CASE("Thresholds must match when present in merged summaries")
+{
+  REQUIRE_MESSAGE(fs::exists(script),
+                  "Script not found at: " << script.string());
+
+  const auto with_threshold([](std::string xml, const std::string &thr_block)
+  {
+    const auto pos(xml.find("<distributions>"));
+    REQUIRE(pos != std::string::npos);
+    xml.insert(pos, thr_block);
+    return xml;
+  });
+
+  const auto tmp(make_temp_dir());
+  const auto a(tmp / "a.xml");
+  const auto b(tmp / "b.xml");
+  const auto out(tmp / "out.xml");
+  const auto err(tmp / "err.txt");
+
+  const auto base_a(make_input_xml(
+    /*runs*/2, /*elapsed*/3, /*success*/0.5,
+    /*mean*/1.0, /*stddev*/0.5,
+    /*best_fitness*/2.0, /*best_accuracy*/0.8,
+    /*best_run*/1, /*best_code*/"A", /*solutions*/{0}));
+  const auto base_b(make_input_xml(
+    /*runs*/1, /*elapsed*/4, /*success*/1.0,
+    /*mean*/3.0, /*stddev*/0.0,
+    /*best_fitness*/4.0, /*best_accuracy*/0.9,
+    /*best_run*/0, /*best_code*/"B", /*solutions*/{0}));
+
+  SUBCASE("matching thresholds are preserved")
+  {
+    const std::string thr("<threshold><fitness>-1.5</fitness>"
+                          "<accuracy>0.9</accuracy></threshold>");
+    write_all(a, with_threshold(base_a, thr));
+    write_all(b, with_threshold(base_b, thr));
+
+    const int rc(run_cli(a, b, out, err));
+    CHECK_MESSAGE(rc == 0, "CLI failed; stderr:\n" << read_all(err));
+
+    const auto merged_xml(read_all(out));
+    XMLDocument doc;
+    REQUIRE(doc.Parse(merged_xml.c_str(), merged_xml.size())
+            == tinyxml2::XML_SUCCESS);
+    auto *summary(require_child(doc.FirstChildElement("ultra"), "summary"));
+    auto *thr_el(require_child(summary, "threshold"));
+    CHECK(doctest::Approx(require_double(require_child(thr_el, "fitness")))
+          == -1.5);
+    CHECK(doctest::Approx(require_double(require_child(thr_el, "accuracy")))
+          == 0.9);
+    check_checksum_matches(merged_xml);
+  }
+
+  SUBCASE("matching high-precision thresholds preserve round-trip precision")
+  {
+    const std::string thr("<threshold><fitness>-1.2345678901234567</fitness>"
+                          "<accuracy>0.9999999999999</accuracy></threshold>");
+    write_all(a, with_threshold(base_a, thr));
+    write_all(b, with_threshold(base_b, thr));
+
+    const int rc(run_cli(a, b, out, err));
+    CHECK_MESSAGE(rc == 0, "CLI failed; stderr:\n" << read_all(err));
+
+    const auto merged_xml(read_all(out));
+    XMLDocument doc;
+    REQUIRE(doc.Parse(merged_xml.c_str(), merged_xml.size())
+            == tinyxml2::XML_SUCCESS);
+    auto *summary(require_child(doc.FirstChildElement("ultra"), "summary"));
+    auto *thr_el(require_child(summary, "threshold"));
+    CHECK(std::bit_cast<std::uint64_t>(
+            require_double(require_child(thr_el, "fitness")))
+          == std::bit_cast<std::uint64_t>(-1.2345678901234567));
+    CHECK(std::bit_cast<std::uint64_t>(
+            require_double(require_child(thr_el, "accuracy")))
+          == std::bit_cast<std::uint64_t>(0.9999999999999));
+    check_checksum_matches(merged_xml);
+  }
+
+  SUBCASE("slightly different thresholds near zero or one fail")
+  {
+    write_all(a, with_threshold(base_a, "<threshold><fitness>-1e-13</fitness></threshold>"));
+    write_all(b, with_threshold(base_b, "<threshold><fitness>0</fitness></threshold>"));
+
+    CHECK(run_cli(a, b, out, err) == 2);
+    CHECK(read_all(err).find("mismatched thresholds") != std::string::npos);
+
+    write_all(a, with_threshold(base_a, "<threshold><accuracy>0.9999999999991</accuracy></threshold>"));
+    write_all(b, with_threshold(base_b, "<threshold><accuracy>0.9999999999999</accuracy></threshold>"));
+
+    CHECK(run_cli(a, b, out, err) == 2);
+    CHECK(read_all(err).find("mismatched thresholds") != std::string::npos);
+  }
+
+  SUBCASE("different threshold values fail")
+  {
+    write_all(a, with_threshold(base_a, "<threshold><fitness>-1.5</fitness></threshold>"));
+    write_all(b, with_threshold(base_b, "<threshold><fitness>-2.0</fitness></threshold>"));
+
+    CHECK(run_cli(a, b, out, err) == 2);
+    CHECK(read_all(err).find("mismatched thresholds") != std::string::npos);
+  }
+
+  SUBCASE("presence vs absence of threshold fails")
+  {
+    write_all(a, with_threshold(base_a, "<threshold><accuracy>0.9</accuracy></threshold>"));
+    write_all(b, base_b);
+
+    CHECK(run_cli(a, b, out, err) == 2);
+    CHECK(read_all(err).find("mismatched thresholds") != std::string::npos);
+  }
 
   [[maybe_unused]] std::error_code ec;
   fs::remove_all(tmp, ec);

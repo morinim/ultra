@@ -17,8 +17,11 @@
 
 #include "tinyxml2/tinyxml2.h"
 
+#include <concepts>
 #include <cstdint>
+#include <format>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 

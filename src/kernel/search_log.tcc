@@ -227,6 +227,15 @@ template<Individual I, Fitness F> void search_log::save_summary(
       set_text(doc, "elapsed_time", stats.elapsed.count());
       set_text(doc, "success_rate", stats.success_rate(threshold));
 
+      if (!threshold.empty())
+      {
+        xml_closer threshold_e(doc, "threshold");
+        if (threshold.fitness)
+          set_text(doc, "fitness", *threshold.fitness);
+        if (threshold.accuracy)
+          set_text(doc, "accuracy", *threshold.accuracy);
+      }
+
       {
         xml_closer distributions_e(doc, "distributions");
 

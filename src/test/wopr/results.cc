@@ -346,6 +346,34 @@ TEST_CASE("JavaScript tooltip renderers reflect comparisons, timings and missing
   write_case("sr_missing_thresh", make_collection(true, true),
              rs::exec_mode::run);
 
+  auto sensitivity(make_collection(true, true));
+  sensitivity.resize(1);
+  sensitivity[0].conf.threshold.accuracy = 0.95;
+  sensitivity[0].conf.threshold.fitness = -2.0;
+  sensitivity[0].current.runs = 4;
+  sensitivity[0].current.success_rate = 0.5;
+  sensitivity[0].reference.runs = 4;
+  sensitivity[0].reference.success_rate = 0.75;
+  for (unsigned i(0); i < 4; ++i)
+  {
+    const double fit[]{-4.0, -2.0, -1.0, -3.0};
+    const double accuracy[]{0.93, 0.95, 0.97, 0.99};
+    const double reference_accuracy[]{0.94, 0.96, 0.98, 1.0};
+    sensitivity[0].current.run_measurements.emplace_back(
+      i, ultra::model_measurements<ultra::fitnd>{
+        ultra::fitnd{fit[i]}, accuracy[i]});
+    sensitivity[0].reference.run_measurements.emplace_back(
+      i, ultra::model_measurements<ultra::fitnd>{
+        ultra::fitnd{-1.0}, reference_accuracy[i]});
+  }
+  write_case("sensitivity", sensitivity, rs::exec_mode::run);
+
+  auto sensitivity_no_ref(sensitivity);
+  sensitivity_no_ref[0].reference = summary_data{};
+  sensitivity_no_ref.push_back(sensitivity[0]);
+  sensitivity_no_ref.back().name = "WithRef";
+  write_case("sensitivity_no_ref", sensitivity_no_ref, rs::exec_mode::run);
+
   write_case("tpr_default", make_collection(), rs::exec_mode::run);
 
   auto single_run(make_collection());
@@ -618,6 +646,7 @@ TEST_CASE("Summary HTML export loads XML files and writes report")
   const std::string xml(ultra::crc32::embed_xml_signature(
     "<ultra><summary><runs>4</runs><elapsed_time>2000</elapsed_time>"
     "<success_rate>0.75</success_rate>"
+    "<threshold><fitness>0.9</fitness><accuracy>0.8</accuracy></threshold>"
     "<distributions><fitness><mean>0.8</mean>"
     "<standard_deviation>0.05</standard_deviation></fitness></distributions>"
     "<best><fitness>0.99</fitness><code>x + 1</code></best>"
@@ -641,10 +670,12 @@ TEST_CASE("Summary HTML export loads XML files and writes report")
 
   const auto written(read_text_file(html_path));
   CHECK(written.contains("\"name\":\"iris\""));
+  CHECK(written.contains("\"threshold_fitness\":0.9"));
+  CHECK(written.contains("\"threshold_accuracy\":0.8"));
   CHECK(written.contains("\"current\":{\"runs\":4"));
   CHECK(written.contains("\"best_prg\":\"x + 1\""));
   CHECK(written.contains(
-    "\"elite\":[{\"id\":2,\"fit\":0.99,\"acc\":0.95},"
+    "\"run_measurements\":[{\"id\":2,\"fit\":0.99,\"acc\":0.95},"
     "{\"id\":1,\"fit\":0.99,\"acc\":0.85},"
     "{\"id\":0,\"fit\":0.8,\"acc\":0.75}]"));
 
@@ -909,9 +940,9 @@ TEST_CASE("CLI defaults place HTML reports in each command directory and honor -
   }
 }
 
-TEST_CASE("summary_data ranks run_measurements and takes top 10 runs")
+TEST_CASE("results_snapshot ranks run_measurements best-first")
 {
-  SUBCASE("run_measurements are sorted best-first and sliced by count")
+  SUBCASE("XML run_measurements stay unranked in summary_data and rank in snapshot")
   {
     const std::string xml(
       "<ultra><summary><runs>4</runs>"
@@ -928,35 +959,21 @@ TEST_CASE("summary_data ranks run_measurements and takes top 10 runs")
 
     const summary_data summary(doc);
     REQUIRE(summary.run_measurements.size() == 4);
-    CHECK(summary.run_measurements[0].first == 1);
+    CHECK(summary.run_measurements[0].first == 0);
     CHECK(summary.run_measurements[1].first == 3);
-    CHECK(summary.run_measurements[2].first == 0);
+    CHECK(summary.run_measurements[2].first == 1);
     CHECK(summary.run_measurements[3].first == 2);
 
-    const auto top10(summary.top_runs());
-    REQUIRE(top10.size() == 4);
-    CHECK(top10[0].first == 1);
-    CHECK(top10[3].first == 2);
-
-    const auto top2(summary.top_runs(2));
-    REQUIRE(top2.size() == 2);
-    CHECK(top2[0].first == 1);
-    CHECK(top2[1].first == 3);
-
-    CHECK(summary.top_runs(0).empty());
-  }
-
-  SUBCASE("more than 10 runs are capped at 10 by default")
-  {
-    summary_data summary;
-    summary.runs = 15;
-    for (unsigned i(0); i < 15; ++i)
-      summary.run_measurements.push_back({i, {{-static_cast<double>(i)}, 0.9}});
-
-    const auto top(summary.top_runs());
-    REQUIRE(top.size() == 10);
-    CHECK(top.front().first == 0);
-    CHECK(top.back().first == 9);
+    rs::collection_t coll;
+    coll.push_back({.name = "XML", .current = summary});
+    const results_snapshot snap(coll);
+    REQUIRE(snap.datasets.size() == 1);
+    const auto &rm(snap.datasets[0].current.run_measurements);
+    REQUIRE(rm.size() == 4);
+    CHECK(rm[0].id == 1);
+    CHECK(rm[1].id == 3);
+    CHECK(rm[2].id == 0);
+    CHECK(rm[3].id == 2);
   }
 
   SUBCASE("legacy elite block without run_measurements is ignored")
@@ -974,7 +991,25 @@ TEST_CASE("summary_data ranks run_measurements and takes top 10 runs")
 
     const summary_data summary(doc);
     CHECK(summary.run_measurements.empty());
-    CHECK(summary.top_runs().empty());
+  }
+  SUBCASE("unsorted summary_data run_measurements are ranked in snapshots")
+  {
+    rs::collection_t coll;
+    coll.push_back({.name = "Unsorted"});
+    coll[0].current.runs = 3;
+    coll[0].current.run_measurements = {
+      {0u, {{-2.0}, 0.8}},
+      {2u, {{-1.0}, 0.95}},
+      {1u, {{-1.0}, 0.7}}
+    };
+
+    const results_snapshot snap(coll);
+    REQUIRE(snap.datasets.size() == 1);
+    const auto &rm(snap.datasets[0].current.run_measurements);
+    REQUIRE(rm.size() == 3);
+    CHECK(rm[0].id == 2u);
+    CHECK(rm[1].id == 1u);
+    CHECK(rm[2].id == 0u);
   }
 }
 

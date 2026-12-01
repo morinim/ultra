@@ -153,17 +153,9 @@ void parse_run_measurements(const tinyxml2::XMLElement *parent,
 
     out.emplace_back(id, std::move(mm));
   }
-
-  std::ranges::sort(out, rank_better);
 }
 
 }  // namespace
-
-std::span<const summary_data::run_measurement>
-summary_data::top_runs(std::size_t count) const noexcept
-{
-  return {run_measurements.data(), std::min(count, run_measurements.size())};
-}
 
 bool summary_data::check(const fs::path &xml_fn, tinyxml2::XMLDocument &doc)
 {
@@ -225,6 +217,17 @@ summary_data::summary_data(const tinyxml2::XMLDocument &doc)
   if (const auto *e = h_best.FirstChildElement("code").ToElement())
     if (const char *txt = e->GetText())
       best_prg = txt;
+
+  if (const auto *thr_el = h_summary.FirstChildElement("threshold").ToElement())
+  {
+    tinyxml2::XMLConstHandle h_thr(thr_el);
+    if (ultra::fitnd f;
+        read_xml_stream(h_thr.FirstChildElement("fitness").ToElement(), f))
+      threshold.fitness = std::move(f);
+    if (double acc;
+        read_xml_stream(h_thr.FirstChildElement("accuracy").ToElement(), acc))
+      threshold.accuracy = acc;
+  }
 
   if (const auto *rm_el =
         h_summary.FirstChildElement("run_measurements").ToElement())
@@ -542,16 +545,15 @@ namespace
   out.fit_std_dev = first_or_nan(summary.fit_std_dev);
   out.best_prg = summary.best_prg;
 
-  const auto top(summary.top_runs());
-  out.elite.reserve(top.size());
-  for (const auto &[id, measurements] : top)
-  {
-    out.elite.push_back({
+  auto sorted(summary.run_measurements);
+  std::ranges::sort(sorted, rank_better);
+  out.run_measurements.reserve(sorted.size());
+  for (const auto &[id, measurements] : sorted)
+    out.run_measurements.push_back({
       .id = id,
       .fit = measurements.fitness ? first_or_nan(*measurements.fitness) : qnan,
-      .acc = measurements.accuracy ? *measurements.accuracy : qnan
+      .acc = measurements.accuracy.value_or(qnan)
     });
-  }
 
   return out;
 }
@@ -609,10 +611,27 @@ results_snapshot::results_snapshot(const rs::collection_t &collection,
                              || !test.conf.threshold.empty());
     show_success_rate |= has_threshold;
 
+    constexpr double qnan(std::numeric_limits<double>::quiet_NaN());
+    double thr_fit(test.conf.threshold.fitness.value_or(qnan));
+    double thr_acc(test.conf.threshold.accuracy.value_or(qnan));
+    if (mode == rs::exec_mode::summary
+        && !std::isfinite(thr_fit) && !std::isfinite(thr_acc))
+    {
+      const auto &sum_thr(!test.current.threshold.empty()
+                           ? test.current.threshold
+                           : test.reference.threshold);
+      if (sum_thr.fitness)
+        thr_fit = first_or_nan(*sum_thr.fitness);
+      if (sum_thr.accuracy)
+        thr_acc = *sum_thr.accuracy;
+    }
+
     dataset_snapshot ds{
       .name = test.name,
       .capacity_runs = test.conf.runs,
       .has_threshold = has_threshold,
+      .threshold_fitness = thr_fit,
+      .threshold_accuracy = thr_acc,
       .status = test.activity ? std::optional(test.activity->status())
                               : std::nullopt,
       .current = make_side_snapshot(test.current),

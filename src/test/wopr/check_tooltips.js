@@ -49,6 +49,114 @@ function findRefCheckbox() {
   return null;
 }
 
+// Threshold sensitivity uses every completed run and holds the other criterion fixed.
+{
+  runHtml("sensitivity");
+  assert(charts.length === 4, "sensitivity must stay closed until a dataset is selected");
+  const bar = charts[1];
+  charts.length = 0;
+  bar.trigger("click", { componentType: "series", dataIndex: 0 });
+  let sensitivity = charts[4].getOption();
+  assert(sensitivity.series.length === 2, "expected current and reference sensitivity curves");
+  const current = sensitivity.series[0];
+  assert(current.step === "start", "success rates must form an empirical step curve");
+  assert(current.data.some(([t, rate]) => t === 95 && rate === 50),
+    "configured threshold must include equality and hold fitness fixed");
+  assert(current.data.some(([t, rate]) => t === 97 && rate === 25),
+    "stricter accuracy must reduce success to one of four runs");
+  assert(current.data.every((p, i, a) => i === 0 || p[1] <= a[i - 1][1]),
+    "success rate must never increase towards stricter thresholds");
+  assert(sensitivity.series[1].lineStyle.type === "dashed", "reference curve must be dashed");
+  assert(sensitivity.tooltip[0].formatter([{ value: [95, 50] }]).includes("Reference: 75.0% (3 of 4 runs)"),
+    "tooltip must report counts against all completed runs");
+  assert(current.markPoint.data[0].coord[0] === 95 && current.markPoint.data[0].coord[1] === 50,
+    "configured threshold must be highlighted at its measured success rate");
+  assert(collectText(dash).includes("Fitness remains ≥ -2"), "fixed fitness criterion must be visible");
+
+  runHtml("sensitivity", true);
+  assert(charts.length === 5, "selected dataset must survive refresh");
+  const panel = dash.children[dash.children.length - 1];
+  const criterion = panel.children[1].children[0].children[0];
+  criterion.value = "fit";
+  charts.length = 0;
+  criterion.dispatch("change");
+  sensitivity = charts[4].getOption();
+  assert(sensitivity.series[0].data.some(([t, rate]) => t === -2 && rate === 50),
+    "negative fitness thresholds must use the same success comparison");
+  assert(collectText(dash).includes("Accuracy remains ≥ 95%"), "fixed accuracy criterion must be visible");
+
+  const ref = findRefCheckbox();
+  ref.checked = false;
+  charts.length = 0;
+  ref.dispatch("change");
+  assert(charts[4].getOption().series.length === 1, "reference toggle must apply to sensitivity");
+  const close = dash.children[dash.children.length - 1].children[0].children[1];
+  charts.length = 0;
+  close.dispatch("click");
+  assert(charts.length === 4, "Close must restore the overview");
+  runHtml("sensitivity", true);
+  assert(charts.length === 4, "closed sensitivity panel must stay closed after refresh");
+
+  runHtml("sr_missing_thresh");
+  const unavailable = charts[1];
+  const overviewCount = charts.length;
+  charts.length = 0;
+  unavailable.trigger("click", { componentType: "series", dataIndex: 0 });
+  assert(charts.length === overviewCount && collectText(dash).includes("requires complete per-run measurements"),
+    "summaries without measurements must not produce estimated curves");
+
+  runHtml("sensitivity_no_ref");
+  const noRefBar = charts[1];
+  charts.length = 0;
+  noRefBar.trigger("click", { componentType: "series", dataIndex: 0 });
+  const noRefText = collectText(dash);
+  assert(noRefText.includes("Reference: no reference."),
+    "missing per-dataset reference must report no reference in sensitivity: " + noRefText);
+
+  // Pure calculation helper works directly without a dashboard or DOM.
+  const noThreshold = computeSensitivity({
+    threshold_accuracy: null, threshold_fitness: null,
+    current: { runs: 1, run_measurements: [{ id: 0, fit: -1, acc: 0.9 }] },
+    reference: { runs: 0, run_measurements: [] }
+  });
+  assert(!noThreshold.available && noThreshold.reason.includes("No configured threshold"),
+    "computeSensitivity must report missing thresholds");
+
+  const sample = {
+    threshold_accuracy: 0.95,
+    threshold_fitness: -2,
+    current: {
+      runs: 4,
+      run_measurements: [
+        { id: 0, fit: -4, acc: 0.93 },
+        { id: 1, fit: -2, acc: 0.95 },
+        { id: 2, fit: -1, acc: 0.97 },
+        { id: 3, fit: -3, acc: 0.99 }
+      ]
+    },
+    reference: { runs: 0, run_measurements: [] }
+  };
+  const accSens = computeSensitivity(sample, { metric: "acc", showRef: true });
+  assert(accSens.available && accSens.metric === "acc" && accSens.configured === 95,
+    "accuracy sensitivity must use configured percentage");
+  assert(accSens.otherConfigured === -2 && accSens.curves.length === 1,
+    "missing reference must be reported in unavailable without blocking current curve");
+  assert(accSens.unavailable[0].name === "Reference" && accSens.unavailable[0].reason === "no reference.",
+    "missing reference reason must match");
+  assert(accSens.curves[0].configuredRate === 50 && accSens.curves[0].configuredCount === 2,
+    "configured accuracy rate must match fixed-fitness filtered count");
+  assert(accSens.curves[0].rateAt(97) === 25 && accSens.curves[0].rateAt(98) === 0,
+    "accuracy sensitivity curve must evaluate exact thresholds");
+
+  const fitSens = computeSensitivity(sample, { metric: "fit", showRef: false });
+  assert(fitSens.available && fitSens.metric === "fit" && fitSens.configured === -2,
+    "fitness sensitivity must support negative configured threshold");
+  assert(fitSens.otherConfigured === 95 && fitSens.unavailable.length === 0,
+    "showRef: false must skip reference checks");
+  assert(fitSens.curves[0].configuredRate === 50 && fitSens.curves[0].rateAt(-3) === 75,
+    "fitness sensitivity must hold accuracy fixed");
+}
+
 // 1. Success rate tooltip comparisons and missing results
 {
   assert(runHtml("sr_external").getOption().series[0].data[0] === 20,
