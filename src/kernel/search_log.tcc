@@ -212,7 +212,7 @@ template<Individual I, Fitness F> void search_log::save_summary(
   const search_stats<I, F> &stats,
   const model_measurements<F> &threshold) const
 {
-  if (!is_valid())
+  if (!is_valid() || summary_file_path.empty())
     return;
 
   tinyxml2::XMLPrinter doc;

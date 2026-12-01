@@ -107,7 +107,7 @@ bool search_log::open()
   if (!is_valid())
     return false;
 
-  if (!dynamic_file.is_open())
+  if (!dynamic_file_path.empty() && !dynamic_file.is_open())
   {
     const auto path(build_path(dynamic_file_path));
     dynamic_file.open(path, std::ios_base::app);
@@ -118,7 +118,7 @@ bool search_log::open()
     }
   }
 
-  if (!population_file.is_open())
+  if (!population_file_path.empty() && !population_file.is_open())
   {
     const auto path(build_path(population_file_path));
     population_file.open(path, std::ios_base::app);
@@ -129,7 +129,7 @@ bool search_log::open()
     }
   }
 
-  if (!layers_file.is_open())
+  if (!layers_file_path.empty() && !layers_file.is_open())
   {
     const auto path(build_path(layers_file_path));
     layers_file.open(path, std::ios_base::app);

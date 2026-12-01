@@ -120,6 +120,24 @@ TEST_CASE_FIXTURE(fixture1, "Saving snapshots")
     CHECK(fs::exists(search_log::default_population_file));
   }
 
+  SUBCASE("Partial logs - Layers only")
+  {
+    search_log logger;
+    logger.dynamic_file_path.clear();
+    logger.layers_file_path = search_log::default_layers_file;
+    logger.population_file_path.clear();
+
+    const auto sum(evo.logger(logger).run<alps_es>());
+
+    CHECK(!sum.best().empty());
+    CHECK(eva(sum.best().ind) == doctest::Approx(sum.best().fit));
+
+    CHECK(!fs::exists(search_log::default_dynamic_file));
+    CHECK(fs::exists(search_log::default_layers_file));
+    CHECK(!fs::is_empty(search_log::default_layers_file));
+    CHECK(!fs::exists(search_log::default_population_file));
+  }
+
   fs::remove(search_log::default_dynamic_file);
   fs::remove(search_log::default_layers_file);
   fs::remove(search_log::default_population_file);
