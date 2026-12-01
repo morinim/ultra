@@ -54,6 +54,8 @@ struct summary_data
 
   [[nodiscard]] static bool check(const std::filesystem::path &,
                                   tinyxml2::XMLDocument &);
+  [[nodiscard]] static std::optional<summary_data> load(
+    const std::filesystem::path &);
 
   unsigned runs {0};
   std::chrono::milliseconds elapsed_time {0};

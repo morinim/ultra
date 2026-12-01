@@ -49,17 +49,17 @@ using log_file_discovery = std::expected<fs::path, fs::path>;
 // Together they're intended to match filenames such as `test.dynamic.txt`,
 // `test.layers.txt`...
 [[nodiscard]] log_file_discovery discover_log_file(
-  const fs::path &folder, const std::string &basename, const std::string &marker)
+  const fs::path &folder, std::string_view basename, std::string_view marker)
 {
   if (!basename.empty())
   {
-    const auto filename(basename + "." + marker);
+    const auto filename(std::string(basename) + "." + std::string(marker));
     const auto path(folder / filename);
     return fs::is_regular_file(path) ? path : fs::path{};
   }
 
   fs::path found;
-  const auto suffix("." + marker);
+  const auto suffix("." + std::string(marker));
 
   for (const auto &entry : fs::directory_iterator(folder))
   {
@@ -158,30 +158,32 @@ std::expected<monitor::options, std::string> finish_monitor(
   options.slog.population_file_path =
     build_path(log_folder, cli.population_file);
 
-  const auto discover([&](fs::path &path, const std::string &marker)
+  const auto discover([&](fs::path &path,
+                          std::string_view marker)
+                      -> std::expected<void, std::string>
   {
     if (!path.empty())
-      return true;
+      return {};
 
     const auto result(discover_log_file(log_folder, basename, marker));
     if (!result)
-    {
-      std::cerr << "Too many log files in folder; please choose one (e.g."
-                << " `wopr monitor " << result.error() << "`).\n";
-      return false;
-    }
+      return std::unexpected(
+        "Too many log files in folder; please choose one (e.g. `wopr monitor "
+        + result.error().string() + "`).");
 
     path = *result;
-    return true;
+    return {};
   });
 
-  if (!discover(options.slog.dynamic_file_path,
-                search_log::default_dynamic_file)
-      || !discover(options.slog.layers_file_path,
-                   search_log::default_layers_file)
-      || !discover(options.slog.population_file_path,
-                   search_log::default_population_file))
-    return std::unexpected("Cannot select the log files.");
+  for (const auto &[path, marker] : {
+         std::pair{&options.slog.dynamic_file_path,
+                   search_log::default_dynamic_file},
+         std::pair{&options.slog.layers_file_path,
+                   search_log::default_layers_file},
+         std::pair{&options.slog.population_file_path,
+                   search_log::default_population_file}})
+    if (const auto res(discover(*path, marker)); !res)
+      return std::unexpected(res.error());
 
   const std::array log_paths =
   {

@@ -43,9 +43,7 @@ constexpr std::string_view page_body = R"HTML(
   <section class="dashboard" id="dashboard"></section>
 )HTML";
 
-}  // namespace
-
-std::string json_escape(std::string_view input)
+[[nodiscard]] std::string json_escape(std::string_view input)
 {
   std::string out;
   out.reserve(input.size() + 8);
@@ -75,6 +73,8 @@ std::string json_escape(std::string_view input)
 
   return out;
 }
+
+}  // namespace
 
 void append_json_string(std::string &out, std::string_view value)
 {

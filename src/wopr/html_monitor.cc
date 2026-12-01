@@ -22,58 +22,50 @@ namespace ultra::wopr
 
 static void append_json(std::string &out, const dynamic_sequence &dr)
 {
-  out.push_back('{');
-  append_json_field(out, "xs", dr.xs, false);
-  append_json_field(out, "fit_best", dr.fit_best);
-  append_json_field(out, "fit_mean", dr.fit_mean);
-  append_json_field(out, "fit_std_dev", dr.fit_std_dev);
-  append_json_field(out, "len_mean", dr.len_mean);
-  append_json_field(out, "len_std_dev", dr.len_std_dev);
-  append_json_field(out, "len_max", dr.len_max);
+  json_object obj(out);
+  obj.field("xs", dr.xs);
+  obj.field("fit_best", dr.fit_best);
+  obj.field("fit_mean", dr.fit_mean);
+  obj.field("fit_std_dev", dr.fit_std_dev);
+  obj.field("len_mean", dr.len_mean);
+  obj.field("len_std_dev", dr.len_std_dev);
+  obj.field("len_max", dr.len_max);
 
-  append_json_field(out, "crossover_types", [&](std::string &cs)
+  obj.field("crossover_types", [&](std::string &cs)
   {
-    cs.push_back('{');
-    bool first_ct(true);
+    json_object cobj(cs);
     for (const auto &[ct, nums] : dr.crossover_types)
-    {
-      append_json_field(cs, "CT" + std::to_string(ct), nums, !first_ct);
-      first_ct = false;
-    }
-    cs.push_back('}');
+      cobj.field("CT" + std::to_string(ct), nums);
   });
 
-  append_json_field(out, "best_prg", dr.best_prg);
-  out.push_back('}');
+  obj.field("best_prg", dr.best_prg);
 }
 
 static void append_json(std::string &out, const population_sequence &pr)
 {
-  out.push_back('{');
-  append_json_field(out, "generation", pr.generation, false);
-  append_json_field(out, "fit", pr.fit);
-  append_json_field(out, "obs", pr.obs);
-  append_json_field(out, "fit_entropy", pr.fit_entropy);
-  out.push_back('}');
+  json_object obj(out);
+  obj.field("generation", pr.generation);
+  obj.field("fit", pr.fit);
+  obj.field("obs", pr.obs);
+  obj.field("fit_entropy", pr.fit_entropy);
 }
 
 static void append_json(std::string &out, const layers_line &lr)
 {
   const auto matrix(build_layers_fit_matrix(lr));
 
-  out.push_back('{');
-  append_json_field(out, "generation", lr.generation, false);
-  append_json_field(out, "rows", matrix.rows);
-  append_json_field(out, "cols", matrix.cols);
-  append_json_field(out, "ind_max", matrix.ind_max);
-  append_json_field(out, "fit_min", matrix.fit_min);
-  append_json_field(out, "fit_max", matrix.fit_max);
-  append_json_field(out, "heatmap", matrix.values);
-  append_json_field(out, "age_sup", lr.age_sup);
-  append_json_field(out, "age_mean", lr.age_mean);
-  append_json_field(out, "age_min", lr.age_min);
-  append_json_field(out, "age_max", lr.age_max);
-  out.push_back('}');
+  json_object obj(out);
+  obj.field("generation", lr.generation);
+  obj.field("rows", matrix.rows);
+  obj.field("cols", matrix.cols);
+  obj.field("ind_max", matrix.ind_max);
+  obj.field("fit_min", matrix.fit_min);
+  obj.field("fit_max", matrix.fit_max);
+  obj.field("heatmap", matrix.values);
+  obj.field("age_sup", lr.age_sup);
+  obj.field("age_mean", lr.age_mean);
+  obj.field("age_min", lr.age_min);
+  obj.field("age_max", lr.age_max);
 }
 
 namespace
@@ -86,23 +78,24 @@ namespace
   std::string out;
   out.reserve(4096);
 
-  out.push_back('{');
-  append_json_field(out, "live", live, false);
-  append_json_field(out, "refresh_seconds", options.interval);
-  append_json_field(out, "window", options.window);
-  append_json_field(out, "has_dynamic",
-                    !options.slog.dynamic_file_path.empty()
-                    || !state.dynamic_runs.empty());
-  append_json_field(out, "has_population",
-                    !options.slog.population_file_path.empty()
-                    || !state.population_runs.empty());
-  append_json_field(out, "has_layers",
-                    !options.slog.layers_file_path.empty()
-                    || !state.layers_runs.empty());
-  append_json_field(out, "dynamic_runs", state.dynamic_runs);
-  append_json_field(out, "population_runs", state.population_runs);
-  append_json_field(out, "layers_runs", state.layers_runs);
-  out.push_back('}');
+  {
+    json_object obj(out);
+    obj.field("live", live);
+    obj.field("refresh_seconds", options.interval);
+    obj.field("window", options.window);
+    obj.field("has_dynamic",
+              !options.slog.dynamic_file_path.empty()
+              || !state.dynamic_runs.empty());
+    obj.field("has_population",
+              !options.slog.population_file_path.empty()
+              || !state.population_runs.empty());
+    obj.field("has_layers",
+              !options.slog.layers_file_path.empty()
+              || !state.layers_runs.empty());
+    obj.field("dynamic_runs", state.dynamic_runs);
+    obj.field("population_runs", state.population_runs);
+    obj.field("layers_runs", state.layers_runs);
+  }
 
   return out;
 }

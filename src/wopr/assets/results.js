@@ -47,10 +47,7 @@
           doneRuns += Math.min(d.current.runs || 0, d.capacity_runs);
         }
 
-        if (state.showRef && d.current.fit_best !== null && d.reference.fit_best !== null &&
-            d.current.fit_best < d.reference.fit_best) {
-          ++regressions;
-        }
+        if (regressionLevel(d)) ++regressions;
       }
 
       const parts = [`${list.length} datasets`];
@@ -119,6 +116,17 @@
     return Number(v.toFixed(digits)).toString();
   }
 
+  function regressionLevel(d) {
+    const cur = d.current;
+    const ref = d.reference;
+    if (!state.showRef || cur.fit_best === null || ref.fit_best === null ||
+        cur.fit_best >= ref.fit_best) {
+      return "";
+    }
+    return cur.fit_mean !== null && ref.fit_mean !== null && cur.fit_mean < ref.fit_mean
+      ? "warn-strong" : "warn-mild";
+  }
+
   function makeBarSeries(currentData, refData, extra = {}) {
     const series = [Object.assign({
       name: "Current",
@@ -141,7 +149,7 @@
     return series;
   }
 
-  function makeDatasetBarOption({ yAxis, tooltipHtml, series }) {
+  function makeDatasetBarOption({ grid, xAxis, yAxis, tooltipHtml, series }) {
     const n = dsList.length;
     return {
       backgroundColor: "transparent",
@@ -151,13 +159,13 @@
         formatter(params) { return tooltipHtml(params[0].dataIndex); }
       },
       legend: { show: state.showRef, top: 4, textStyle: { color: "#cfd8e3" } },
-      grid: baseGrid({ bottom: n > 6 ? 64 : 36 }),
-      xAxis: {
+      grid: grid || baseGrid({ bottom: n > 6 ? 64 : 36 }),
+      xAxis: xAxis || {
         type: "category",
         data: labels,
         axisLabel: { color: "#cfd8e3", rotate: n > 6 ? 30 : 0 }
       },
-      yAxis: splitAxis(yAxis),
+      yAxis: Array.isArray(yAxis) ? yAxis : splitAxis(yAxis),
       series
     };
   }
@@ -380,14 +388,7 @@
       refData.push(rv);
     }
 
-    initChart(box).setOption({
-      backgroundColor: "transparent",
-      tooltip: {
-        trigger: "axis",
-        axisPointer: { type: "shadow" },
-        formatter(params) { return timePerRunTooltipHtml(params[0].dataIndex); }
-      },
-      legend: { show: state.showRef, top: 4, textStyle: { color: "#cfd8e3" } },
+    initChart(box).setOption(makeDatasetBarOption({
       grid: baseGrid({ left: 100, right: 105, bottom: 32 }),
       xAxis: splitAxis({ name: "Time per run (s)", nameLocation: "middle", nameGap: 24, min: 0, max: hasTiming ? null : 1 }),
       yAxis: [
@@ -407,8 +408,9 @@
           axisLabel: { color: "#8b98a7" }
         }
       ],
+      tooltipHtml: timePerRunTooltipHtml,
       series: makeBarSeries(currentData, refData, { yAxisIndex: 0, barMaxWidth: 20 })
-    });
+    }));
   }
 
   function renderErrorBarSeries(name, xVal, mean, sd, best, color) {
@@ -456,12 +458,8 @@
     for (const d of dsList) {
       const cur = d.current;
       const ref = d.reference;
-      let warnClass = "";
-      if (state.showRef && cur.fit_best !== null && ref.fit_best !== null && cur.fit_best < ref.fit_best) {
-        warnClass = (cur.fit_mean !== null && ref.fit_mean !== null && cur.fit_mean < ref.fit_mean)
-          ? " warn-strong" : " warn-mild";
-      }
-      const card = h("div", { className: "subplot" + warnClass });
+      const level = regressionLevel(d);
+      const card = h("div", { className: "subplot" + (level ? " " + level : "") });
       card.appendChild(h("div", { className: "subplot-title" }, d.name));
       const box = h("div", { className: "subplot-chart" });
       card.appendChild(box);
@@ -546,6 +544,12 @@
         topIds.push(k < cur.length ? String(cur[k].id) : "");
       }
 
+      const fmtAcc = (acc) => acc !== null && acc !== undefined ? `${(acc * 100).toFixed(2)}%` : "";
+      const formatEliteLine = (label, entry) => {
+        const acc = fmtAcc(entry.acc);
+        return `${label} (Run ${entry.id}): ${fmtNum(entry.fit)}${acc ? ` (${acc})` : ""}`;
+      };
+
       const series = [
         {
           name: "Current",
@@ -562,7 +566,7 @@
             fontSize: 9,
             formatter(p) {
               const e = cur[p.dataIndex];
-              return e && e.acc !== null && e.acc !== undefined ? (e.acc * 100).toFixed(2) + "%" : "";
+              return e ? fmtAcc(e.acc) : "";
             }
           },
           data: cur.map((e) => e.fit)
@@ -587,12 +591,10 @@
             const k = params[0].dataIndex;
             const lines = [`${escapeHtml(d.name)} - Rank ${k + 1}`];
             if (k < cur.length && cur[k].fit !== null) {
-              const acc = cur[k].acc !== null ? ` (${(cur[k].acc * 100).toFixed(2)}%)` : "";
-              lines.push(`Current (Run ${cur[k].id}): ${fmtNum(cur[k].fit)}${acc}`);
+              lines.push(formatEliteLine("Current", cur[k]));
             }
             if (state.showRef && k < ref.length && ref[k].fit !== null) {
-              const acc = ref[k].acc !== null ? ` (${(ref[k].acc * 100).toFixed(2)}%)` : "";
-              lines.push(`Reference (Run ${ref[k].id}): ${fmtNum(ref[k].fit)}${acc}`);
+              lines.push(formatEliteLine("Reference", ref[k]));
             }
             return lines.join("<br>");
           }

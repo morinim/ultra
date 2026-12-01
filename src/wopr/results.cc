@@ -106,6 +106,25 @@ namespace
   return lhs_id < rhs_id;
 }
 
+template<typename T>
+bool read_xml_stream(const tinyxml2::XMLElement *e, T &out)
+{
+  if (!e)
+    return false;
+
+  if (const char *txt = e->GetText())
+  {
+    std::istringstream ss(txt);
+    if (T value; ss >> value)
+    {
+      out = std::move(value);
+      return true;
+    }
+  }
+
+  return false;
+}
+
 void parse_run_measurements(const tinyxml2::XMLElement *parent,
                             std::vector<summary_data::run_measurement> &out)
 {
@@ -125,13 +144,9 @@ void parse_run_measurements(const tinyxml2::XMLElement *parent,
 
     ultra::model_measurements<ultra::fitnd> mm;
 
-    if (const auto *e = run_el->FirstChildElement("fitness"))
-      if (const char *txt = e->GetText())
-      {
-        std::istringstream ss(txt);
-        if (ultra::fitnd f; ss >> f)
-          mm.fitness = std::move(f);
-      }
+    if (ultra::fitnd f;
+        read_xml_stream(run_el->FirstChildElement("fitness"), f))
+      mm.fitness = std::move(f);
 
     if (const auto *e = run_el->FirstChildElement("accuracy"))
       mm.accuracy = e->DoubleText(0.0);
@@ -168,10 +183,18 @@ bool summary_data::check(const fs::path &xml_fn, tinyxml2::XMLDocument &doc)
          && doc.FirstChild();
 }
 
-summary_data::summary_data(const fs::path &path)
+std::optional<summary_data> summary_data::load(const fs::path &path)
 {
   if (tinyxml2::XMLDocument doc; check(path, doc))
-    *this = summary_data(doc);
+    return summary_data(doc);
+
+  return std::nullopt;
+}
+
+summary_data::summary_data(const fs::path &path)
+{
+  if (auto loaded(load(path)); loaded)
+    *this = std::move(*loaded);
   else
     throw std::invalid_argument("Cannot parse summary file \""
                                 + path.generic_string() + "\"");
@@ -191,33 +214,17 @@ summary_data::summary_data(const tinyxml2::XMLDocument &doc)
   if (const auto *e = h_summary.FirstChildElement("success_rate").ToElement())
     success_rate = e->DoubleText(-1.0);
 
-  {
-    const auto h_distributions(h_summary
-                               .FirstChildElement("distributions"));
-    if (const auto *e = h_distributions.FirstChildElement("fitness")
-                        .FirstChildElement("mean").ToElement())
-    {
-      std::istringstream ss(e->GetText());
-      ss >> fit_mean;
-    }
-    if (const auto *e = h_distributions.FirstChildElement("fitness")
-                        .FirstChildElement("standard_deviation").ToElement())
-    {
-      std::istringstream ss(e->GetText());
-      ss >> fit_std_dev;
-    }
-  }
+  const auto h_fitness(h_summary.FirstChildElement("distributions")
+                       .FirstChildElement("fitness"));
+  read_xml_stream(h_fitness.FirstChildElement("mean").ToElement(), fit_mean);
+  read_xml_stream(h_fitness.FirstChildElement("standard_deviation").ToElement(),
+                  fit_std_dev);
 
-  {
-    const auto h_best(h_summary.FirstChildElement("best"));
-    if (const auto *e = h_best.FirstChildElement("fitness").ToElement())
-    {
-      std::istringstream ss(e->GetText());
-      ss >> best_fit;
-    }
-    if (const auto *e = h_best.FirstChildElement("code").ToElement())
-      best_prg = e->GetText();
-  }
+  const auto h_best(h_summary.FirstChildElement("best"));
+  read_xml_stream(h_best.FirstChildElement("fitness").ToElement(), best_fit);
+  if (const auto *e = h_best.FirstChildElement("code").ToElement())
+    if (const char *txt = e->GetText())
+      best_prg = txt;
 
   if (const auto *rm_el =
         h_summary.FirstChildElement("run_measurements").ToElement())
@@ -511,6 +518,11 @@ task_status dataset_activity::status() const
 namespace
 {
 
+[[nodiscard]] double first_or_nan(const ultra::fitnd &f) noexcept
+{
+  return f.empty() ? std::numeric_limits<double>::quiet_NaN() : f[0];
+}
+
 [[nodiscard]] side_snapshot make_side_snapshot(const summary_data &summary)
 {
   constexpr double qnan(std::numeric_limits<double>::quiet_NaN());
@@ -525,9 +537,9 @@ namespace
       / summary.runs;
   }
 
-  out.fit_best = summary.best_fit.size() ? summary.best_fit[0] : qnan;
-  out.fit_mean = summary.fit_mean.size() ? summary.fit_mean[0] : qnan;
-  out.fit_std_dev = summary.fit_std_dev.size() ? summary.fit_std_dev[0] : qnan;
+  out.fit_best = first_or_nan(summary.best_fit);
+  out.fit_mean = first_or_nan(summary.fit_mean);
+  out.fit_std_dev = first_or_nan(summary.fit_std_dev);
   out.best_prg = summary.best_prg;
 
   const auto top(summary.top_runs());
@@ -536,8 +548,7 @@ namespace
   {
     out.elite.push_back({
       .id = id,
-      .fit = measurements.fitness && !measurements.fitness->empty()
-             ? (*measurements.fitness)[0] : qnan,
+      .fit = measurements.fitness ? first_or_nan(*measurements.fitness) : qnan,
       .acc = measurements.accuracy ? *measurements.accuracy : qnan
     });
   }
@@ -549,9 +560,8 @@ void load_current_summaries(rs::collection_t &collection)
 {
   for (auto &test : collection)
     if (test.current.empty() && !test.xml_summary.empty())
-      if (tinyxml2::XMLDocument summary;
-          summary_data::check(test.xml_summary, summary))
-        test.current = summary_data(summary);
+      if (auto loaded(summary_data::load(test.xml_summary)); loaded)
+        test.current = std::move(*loaded);
 }
 
 }  // namespace

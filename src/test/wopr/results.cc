@@ -204,6 +204,22 @@ TEST_CASE("Summary files require valid XML and matching checksums")
   }
 }
 
+TEST_CASE("Empty XML summary tags do not cause undefined behavior")
+{
+  tinyxml2::XMLDocument doc;
+  REQUIRE(doc.Parse(
+    "<ultra><summary><runs>1</runs>"
+    "<distributions><fitness><mean/><standard_deviation/></fitness></distributions>"
+    "<best><fitness/><code/></best>"
+    "</summary></ultra>") == tinyxml2::XML_SUCCESS);
+
+  const summary_data summary(doc);
+  CHECK(summary.runs == 1);
+  CHECK(summary.fit_mean.empty());
+  CHECK(summary.fit_std_dev.empty());
+  CHECK(summary.best_prg.empty());
+}
+
 TEST_CASE("Missing success rates remain distinct from measured zero")
 {
   auto collection(make_collection());

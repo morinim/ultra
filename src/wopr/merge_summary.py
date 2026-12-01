@@ -20,6 +20,7 @@ import argparse
 from dataclasses import dataclass
 import math
 from pathlib import Path
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 from checksum_summary import sign_etree_xml
@@ -87,20 +88,33 @@ def _require_text(parent: ET.Element, path: str, *, file: Path) -> str:
     return text
 
 
-def _require_int(parent: ET.Element, path: str, *, file: Path) -> int:
-    text = _require_text(parent, path, file=file)
+def _parse_number(text: str, conv: type[int] | type[float],
+                  *, file: Path, label: str):
     try:
-        return int(text)
+        return conv(text)
     except ValueError as e:
-        raise UltraParseError(f"{file}: node '{path}' is not an int: {text!r}") from e
+        article = "an" if conv is int else "a"
+        raise UltraParseError(
+            f"{file}: {label} is not {article} {conv.__name__}: {text!r}"
+        ) from e
+
+
+def _require_int(parent: ET.Element, path: str, *, file: Path) -> int:
+    return _parse_number(
+        _require_text(parent, path, file=file),
+        int,
+        file=file,
+        label=f"node '{path}'",
+    )
 
 
 def _require_float(parent: ET.Element, path: str, *, file: Path) -> float:
-    text = _require_text(parent, path, file=file)
-    try:
-        return float(text)
-    except ValueError as e:
-        raise UltraParseError(f"{file}: node '{path}' is not a float: {text!r}") from e
+    return _parse_number(
+        _require_text(parent, path, file=file),
+        float,
+        file=file,
+        label=f"node '{path}'",
+    )
 
 
 @dataclass(frozen=True)
@@ -139,12 +153,9 @@ class RunMeasurements:
                 raise UltraParseError(
                     f"{file}: <run_measurements><run> missing required "
                     "attribute 'id'")
-            try:
-                run_id = int(raw_id)
-            except ValueError as e:
-                raise UltraParseError(
-                    f"{file}: run_measurements run id is not an int: "
-                    f"{raw_id!r}") from e
+            run_id = _parse_number(
+                raw_id, int, file=file, label="run_measurements run id"
+            )
 
             if run_id < 0 or run_id >= runs:
                 raise UltraParseError(
@@ -168,12 +179,12 @@ class RunMeasurements:
         value = node.find(name)
         if value is None or value.text is None or not value.text.strip():
             return None
-        try:
-            return float(value.text.strip())
-        except ValueError as e:
-            raise UltraParseError(
-                f"{file}: run_measurements/{name} is not a float: "
-                f"{value.text!r}") from e
+        return _parse_number(
+            value.text.strip(),
+            float,
+            file=file,
+            label=f"run_measurements/{name}",
+        )
 
     @classmethod
     def merge(cls, first: RunMeasurements | None,
@@ -439,9 +450,9 @@ def merge_ultra_dirs(dir1: Path, dir2: Path, out_dir: Path) -> None:
         else:
             src = a.get(name) or b.get(name)
             assert src is not None
-            out_path.write_text(
-                src.read_text(encoding="utf-8"), encoding="utf-8")
-            copied += 1
+            if not (out_path.exists() and out_path.samefile(src)):
+                shutil.copyfile(src, out_path)
+                copied += 1
 
     print(f"Merged: {merged}, copied: {copied}, total: {len(all_names)}")
 

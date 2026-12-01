@@ -24,9 +24,6 @@
 namespace ultra::wopr
 {
 
-/// Escapes a string for safe embedding inside a JSON literal inside HTML.
-[[nodiscard]] std::string json_escape(std::string_view);
-
 /// Appends a JSON-encoded string literal to `out`.
 void append_json_string(std::string &, std::string_view);
 
@@ -101,6 +98,42 @@ void append_json_field(std::string &out, std::string_view key, T &&value,
   else
     append_json(out, value);
 }
+
+/// Builds a JSON object literal in `out` without manual comma tracking.
+class json_object
+{
+public:
+  explicit json_object(std::string &out) : out_(out)
+  {
+    out_.push_back('{');
+  }
+
+  ~json_object() { close(); }
+
+  json_object(const json_object &) = delete;
+  json_object &operator=(const json_object &) = delete;
+
+  template<typename T>
+  void field(std::string_view key, T &&value)
+  {
+    append_json_field(out_, key, std::forward<T>(value), !first_);
+    first_ = false;
+  }
+
+  void close()
+  {
+    if (!closed_)
+    {
+      out_.push_back('}');
+      closed_ = true;
+    }
+  }
+
+private:
+  std::string &out_;
+  bool first_ {true};
+  bool closed_ {false};
+};
 
 /// Builds the shared dashboard page with additional content below the charts.
 /// Embeds ECharts unless a companion script is supplied.

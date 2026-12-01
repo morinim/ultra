@@ -22,8 +22,6 @@
 #include "utility/misc.h"
 #include "utility/thread_pool.h"
 
-#include "tinyxml2/tinyxml2.h"
-
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
@@ -110,14 +108,11 @@ void refresh_summaries(rs::collection_t &collection,
     const auto mtime(fs::last_write_time(test.xml_summary, ec));
 
     if (!ec && mtime != times[i])
-    {
-      if (tinyxml2::XMLDocument summary;
-          summary_data::check(test.xml_summary, summary))
+      if (auto loaded(summary_data::load(test.xml_summary)); loaded)
       {
-        test.current = summary_data(summary);
+        test.current = std::move(*loaded);
         times[i] = mtime;
       }
-    }
   }
 }
 

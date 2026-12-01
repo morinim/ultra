@@ -42,43 +42,39 @@ namespace
 
 static void append_json(std::string &out, const side_snapshot::elite_entry &e)
 {
-  out.push_back('{');
-  append_json_field(out, "id", e.id, false);
-  append_json_field(out, "fit", e.fit);
-  append_json_field(out, "acc", e.acc);
-  out.push_back('}');
+  json_object obj(out);
+  obj.field("id", e.id);
+  obj.field("fit", e.fit);
+  obj.field("acc", e.acc);
 }
 
 static void append_json(std::string &out, const side_snapshot &side)
 {
-  out.push_back('{');
-  append_json_field(out, "runs", side.runs, false);
-  append_json_field(out, "success_rate", side.success_rate);
-  append_json_field(out, "time_per_run", side.time_per_run);
-  append_json_field(out, "fit_best", side.fit_best);
-  append_json_field(out, "fit_mean", side.fit_mean);
-  append_json_field(out, "fit_std_dev", side.fit_std_dev);
-  append_json_field(out, "elite", side.elite);
-  append_json_field(out, "best_prg", side.best_prg);
-  out.push_back('}');
+  json_object obj(out);
+  obj.field("runs", side.runs);
+  obj.field("success_rate", side.success_rate);
+  obj.field("time_per_run", side.time_per_run);
+  obj.field("fit_best", side.fit_best);
+  obj.field("fit_mean", side.fit_mean);
+  obj.field("fit_std_dev", side.fit_std_dev);
+  obj.field("elite", side.elite);
+  obj.field("best_prg", side.best_prg);
 }
 
 static void append_json(std::string &out, const dataset_snapshot &ds)
 {
-  out.push_back('{');
-  append_json_field(out, "name", ds.name, false);
-  append_json_field(out, "capacity_runs", ds.capacity_runs);
-  append_json_field(out, "has_threshold", ds.has_threshold);
-  append_json_field(out, "remaining_label", ds.remaining_label);
+  json_object obj(out);
+  obj.field("name", ds.name);
+  obj.field("capacity_runs", ds.capacity_runs);
+  obj.field("has_threshold", ds.has_threshold);
+  obj.field("remaining_label", ds.remaining_label);
   if (ds.status)
-    append_json_field(out, "status", task_state_label(ds.status->state));
+    obj.field("status", task_state_label(ds.status->state));
   else
-    append_json_field(out, "status", nullptr);
-  append_json_field(out, "error",
-                    ds.status ? ds.status->error : std::string{});
-  append_json_field(out, "current", ds.current);
-  append_json_field(out, "reference", ds.reference);
-  out.push_back('}');
+    obj.field("status", nullptr);
+  obj.field("error", ds.status ? ds.status->error : std::string{});
+  obj.field("current", ds.current);
+  obj.field("reference", ds.reference);
 }
 
 namespace
@@ -91,14 +87,14 @@ namespace
   std::string out;
   out.reserve(4096);
 
-  out.push_back('{');
-  append_json_field(out, "live", live, false);
-  append_json_field(out, "refresh_seconds", refresh_seconds);
-  append_json_field(out, "references_available",
-                    snapshot.references_available);
-  append_json_field(out, "show_success_rate", snapshot.show_success_rate);
-  append_json_field(out, "datasets", snapshot.datasets);
-  out.push_back('}');
+  {
+    json_object obj(out);
+    obj.field("live", live);
+    obj.field("refresh_seconds", refresh_seconds);
+    obj.field("references_available", snapshot.references_available);
+    obj.field("show_success_rate", snapshot.show_success_rate);
+    obj.field("datasets", snapshot.datasets);
+  }
 
   return out;
 }

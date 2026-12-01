@@ -218,36 +218,21 @@ function createTerminal(cfg) {
 
   function tttMinimax(b, turn) {
     const w = tttWinner(b);
-    if (w === "O") return 1;
-    if (w === "X") return -1;
-    if (b.every((c) => c !== " ")) return 0;
-    let best = turn === "O" ? -2 : 2;
+    if (w === "O") return { score: 1, move: -1 };
+    if (w === "X") return { score: -1, move: -1 };
+    if (b.every((c) => c !== " ")) return { score: 0, move: -1 };
+    let best = { score: turn === "O" ? -2 : 2, move: -1 };
     const next = turn === "O" ? "X" : "O";
     for (let i = 0; i < 9; ++i) {
       if (b[i] !== " ") continue;
       b[i] = turn;
-      const score = tttMinimax(b, next);
+      const { score } = tttMinimax(b, next);
       b[i] = " ";
-      best = turn === "O" ? Math.max(best, score) : Math.min(best, score);
-    }
-    return best;
-  }
-
-  function tttBestMove(b, turn) {
-    let bestScore = turn === "O" ? -2 : 2;
-    let move = -1;
-    const next = turn === "O" ? "X" : "O";
-    for (let i = 0; i < 9; ++i) {
-      if (b[i] !== " ") continue;
-      b[i] = turn;
-      const score = tttMinimax(b, next);
-      b[i] = " ";
-      if ((turn === "O" && score > bestScore) || (turn === "X" && score < bestScore)) {
-        bestScore = score;
-        move = i;
+      if ((turn === "O" && score > best.score) || (turn === "X" && score < best.score)) {
+        best = { score, move: i };
       }
     }
-    return move;
+    return best;
   }
 
   function formatTttBoard(b) {
@@ -295,6 +280,20 @@ function createTerminal(cfg) {
     }, 260);
   }
 
+  function finishTttTurn(b, player, winMsg) {
+    if (tttWinner(b) === player) {
+      state.console.ttt.board = null;
+      appendConsoleLines(`${formatTttBoard(b)}\n${winMsg}`);
+      return true;
+    }
+    if (b.every((c) => c !== " ")) {
+      state.console.ttt.board = null;
+      appendConsoleLines(`${formatTttBoard(b)}\nDRAW — NOBODY WINS.`);
+      return true;
+    }
+    return false;
+  }
+
   function handleTttMove(pos) {
     const b = state.console.ttt.board;
     if (b[pos] !== " ") {
@@ -302,28 +301,10 @@ function createTerminal(cfg) {
       return;
     }
     b[pos] = "X";
-    if (tttWinner(b) === "X") {
-      state.console.ttt.board = null;
-      appendConsoleLines(formatTttBoard(b) + "\nYOU WIN.");
-      return;
-    }
-    if (b.every((c) => c !== " ")) {
-      state.console.ttt.board = null;
-      appendConsoleLines(formatTttBoard(b) + "\nDRAW — NOBODY WINS.");
-      return;
-    }
-    const woprMove = tttBestMove(b, "O");
+    if (finishTttTurn(b, "X", "YOU WIN.")) return;
+    const woprMove = tttMinimax(b, "O").move;
     if (woprMove >= 0) b[woprMove] = "O";
-    if (tttWinner(b) === "O") {
-      state.console.ttt.board = null;
-      appendConsoleLines(formatTttBoard(b) + "\nWOPR WINS.");
-      return;
-    }
-    if (b.every((c) => c !== " ")) {
-      state.console.ttt.board = null;
-      appendConsoleLines(formatTttBoard(b) + "\nDRAW — NOBODY WINS.");
-      return;
-    }
+    if (finishTttTurn(b, "O", "WOPR WINS.")) return;
     appendConsoleLines(formatTttBoard(b));
   }
 
@@ -377,11 +358,28 @@ function createTerminal(cfg) {
 
     const cmd = text.toUpperCase().replace(/\s+/g, " ");
 
-    if (!state.console.loggedIn) {
-      if (cmd === "EXIT" || cmd === "QUIT" || cmd === "CLOSE") {
-        closeConsole();
+    if (state.console.loggedIn && state.console.ttt.board) {
+      if (cmd === "QUIT" || cmd === "CANCEL") {
+        state.console.ttt.board = null;
+        appendConsoleLines("GAME ABORTED.");
         return;
       }
+      if (/^[1-9]$/.test(cmd)) {
+        handleTttMove(Number(cmd) - 1);
+        return;
+      }
+      if (cmd === "0") {
+        appendConsoleLines("VALID MOVES ARE 1-9 (TYPE 'QUIT' TO ABORT, OR 'TIC-TAC-TOE 0' FOR 0 PLAYERS).");
+        return;
+      }
+    }
+
+    if (cmd === "EXIT" || cmd === "QUIT" || cmd === "CLOSE") {
+      closeConsole();
+      return;
+    }
+
+    if (!state.console.loggedIn) {
       if (cmd === "JOSHUA") {
         state.console.loggedIn = true;
         syncConsole();
@@ -397,22 +395,6 @@ function createTerminal(cfg) {
     }
 
     const norm = cmd.replace(/^PLAY\s+/, "").replace(/^TIC\s+TAC\s+TOE\b/, "TIC-TAC-TOE").replace(/^TTT\b/, "TIC-TAC-TOE");
-
-    if (state.console.ttt.board) {
-      if (cmd === "QUIT" || cmd === "CANCEL") {
-        state.console.ttt.board = null;
-        appendConsoleLines("GAME ABORTED.");
-        return;
-      }
-      if (/^[1-9]$/.test(cmd)) {
-        handleTttMove(Number(cmd) - 1);
-        return;
-      }
-      if (cmd === "0") {
-        appendConsoleLines("VALID MOVES ARE 1-9 (TYPE 'QUIT' TO ABORT, OR 'TIC-TAC-TOE 0' FOR 0 PLAYERS).");
-        return;
-      }
-    }
 
     if (state.console.ttt.awaitingMode) {
       const modeCmd = cmd.replace(/^['"]|['"]$/g, "").replace(/\s+PLAYERS?$/, "");
@@ -432,10 +414,6 @@ function createTerminal(cfg) {
       state.console.lines = [];
       if (consoleLogEl) consoleLogEl.textContent = "";
       saveState();
-      return;
-    }
-    if (cmd === "EXIT" || cmd === "QUIT" || cmd === "CLOSE") {
-      closeConsole();
       return;
     }
     if (cmd === "LOGOUT" || cmd === "LOGOFF") {

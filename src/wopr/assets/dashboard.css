@@ -11,6 +11,7 @@
  */
 
 :root {
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --bg: #0f141a;
   --panel: #161d26;
   --card: #1c2531;
@@ -54,7 +55,7 @@ header {
 }
 .brand h1 {
   margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 18px;
   letter-spacing: 0.12em;
   text-shadow: 0 0 10px rgba(74, 168, 255, 0.35);
@@ -84,7 +85,7 @@ body.terminal {
   --current: #38c96c;
   --target: #ff6666;
   --cancelled: #ffcc66;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 body.terminal::before,
 body.terminal::after {
@@ -178,7 +179,7 @@ body.terminal::after {
   border: 1px solid var(--current);
   border-radius: 4px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-align: center;
@@ -205,7 +206,7 @@ body.terminal::after {
   border: 1px solid var(--current);
   border-radius: 4px;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 .wopr-console[hidden] {
   display: none;
@@ -254,7 +255,7 @@ body.terminal::after {
   align-items: center;
   gap: 8px;
   color: var(--muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
 }
@@ -282,7 +283,7 @@ body.terminal::after {
 }
 .wopr-cipher {
   display: inline-flex;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.14em;
@@ -300,7 +301,7 @@ body.terminal::after {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
@@ -442,7 +443,7 @@ button.active {
   height: 220px;
 }
 .badge {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
 }
@@ -493,7 +494,7 @@ th {
   font-size: 12px;
 }
 td.num {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 .code-wrap {
@@ -514,7 +515,7 @@ pre.code {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;

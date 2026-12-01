@@ -106,14 +106,10 @@
       const total = getTotalRuns();
       let steps = 0;
       for (let r = 0; r < total; ++r) {
-        const dr = (data.dynamic_runs || [])[r];
-        const pr = (data.population_runs || [])[r];
-        const lr = (data.layers_runs || [])[r];
-        const dynSteps = dr && dr.xs && dr.xs.length
-          ? Math.max(dr.xs.length, (Number(dr.xs[dr.xs.length - 1]) || 0) + 1) : 0;
-        const popSteps = pr && pr.fit && pr.fit.length ? (Number(pr.generation) || 0) + 1 : 0;
-        const laySteps = lr && ((lr.heatmap && lr.heatmap.length) || (lr.age_mean && lr.age_mean.length))
-          ? (Number(lr.generation) || 0) + 1 : 0;
+        const { dr, pr, lr, hasDyn, hasPop, hasLay } = runData(r);
+        const dynSteps = hasDyn ? Math.max(dr.xs.length, (Number(dr.xs[dr.xs.length - 1]) || 0) + 1) : 0;
+        const popSteps = hasPop ? (Number(pr.generation) || 0) + 1 : 0;
+        const laySteps = hasLay ? (Number(lr.generation) || 0) + 1 : 0;
         steps += Math.max(dynSteps, popSteps, laySteps);
       }
       return {
@@ -129,15 +125,23 @@
     ]
   });
 
-  function hasRunData(run) {
+  function runData(run) {
     const dr = (data.dynamic_runs || [])[run];
     const pr = (data.population_runs || [])[run];
     const lr = (data.layers_runs || [])[run];
-    return Boolean(
-      (dr && dr.xs && dr.xs.length) ||
-      (pr && pr.fit && pr.fit.length) ||
-      (lr && ((lr.heatmap && lr.heatmap.length) || (lr.age_mean && lr.age_mean.length)))
-    );
+    return {
+      dr,
+      pr,
+      lr,
+      hasDyn: Boolean(dr && dr.xs && dr.xs.length),
+      hasPop: Boolean(pr && pr.fit && pr.fit.length),
+      hasLay: Boolean(lr && ((lr.heatmap && lr.heatmap.length) || (lr.age_mean && lr.age_mean.length)))
+    };
+  }
+
+  function hasRunData(run) {
+    const { hasDyn, hasPop, hasLay } = runData(run);
+    return hasDyn || hasPop || hasLay;
   }
 
   function getTotalRuns() {
