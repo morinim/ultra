@@ -401,7 +401,7 @@ bool layered_population<I>::load(std::istream &in)
       return false;
   }
 
-  *this = lp;
+  *this = std::move(lp);
   return true;
 }
 
