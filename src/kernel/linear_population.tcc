@@ -52,8 +52,8 @@ void linear_population<I>::reset(const ultra::problem &p)
   Expects(allowed() >= min_allowed_);
 
   members_.clear();
-  std::generate_n(std::back_inserter(members_), allowed(),
-                  [&p] { return I(p); });
+  for (std::size_t i(0); i < allowed(); ++i)
+    members_.emplace_back(p);
 }
 
 ///
