@@ -49,6 +49,7 @@ void search_log::save_dynamic(const ultra::summary<I, F> &sum,
     out << ' ' << fit_dist.mean()
         << ' ' << fit_dist.standard_deviation()
         << ' ' << fit_dist.min()
+        << ' ' << fit_dist.entropy()
         << ' ' << static_cast<unsigned>(length_dist.mean())
         << ' ' << length_dist.standard_deviation()
         << ' ' << static_cast<unsigned>(length_dist.max());

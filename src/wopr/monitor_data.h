@@ -38,6 +38,7 @@ public:
   ultra::fitnd fit_best {};
   ultra::fitnd fit_mean {};
   ultra::fitnd fit_std_dev {};
+  double fit_entropy {};
 
   unsigned len_mean {};
   double len_std_dev {};
@@ -57,6 +58,7 @@ struct dynamic_sequence
   std::vector<double> fit_best {};
   std::vector<double> fit_mean {};
   std::vector<double> fit_std_dev {};
+  std::vector<double> fit_entropy {};
   std::vector<unsigned> len_mean {};
   std::vector<double> len_std_dev {};
   std::vector<unsigned> len_max {};
@@ -74,6 +76,7 @@ struct dynamic_sequence
 
 struct population_line
 {
+  population_line() = default;
   explicit population_line(const std::string &);
 
   bool new_run {false};
@@ -81,21 +84,8 @@ struct population_line
 
   std::vector<double> fit {};
   std::vector<std::size_t> obs {};
-};
-
-struct population_sequence
-{
-  std::vector<double> fit {};
-  std::vector<std::size_t> obs {};
-
-  std::vector<double> fit_entropy {};
-
-  unsigned generation {0};
 
   [[nodiscard]] bool empty() const noexcept;
-
-  void update(population_line &);
-  [[nodiscard]] double calculate_entropy() const;
 };
 
 struct layers_line
@@ -139,7 +129,7 @@ struct layers_fit_matrix
 struct monitor_state
 {
   std::vector<dynamic_sequence> dynamic_runs {};
-  std::vector<population_sequence> population_runs {};
+  std::vector<population_line> population_runs {};
   std::vector<layers_line> layers_runs {};
 
   void push(const dynamic_data &);

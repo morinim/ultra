@@ -27,6 +27,7 @@ static void append_json(std::string &out, const dynamic_sequence &dr)
   obj.field("fit_best", dr.fit_best);
   obj.field("fit_mean", dr.fit_mean);
   obj.field("fit_std_dev", dr.fit_std_dev);
+  obj.field("fit_entropy", dr.fit_entropy);
   obj.field("len_mean", dr.len_mean);
   obj.field("len_std_dev", dr.len_std_dev);
   obj.field("len_max", dr.len_max);
@@ -41,13 +42,12 @@ static void append_json(std::string &out, const dynamic_sequence &dr)
   obj.field("best_prg", dr.best_prg);
 }
 
-static void append_json(std::string &out, const population_sequence &pr)
+static void append_json(std::string &out, const population_line &pr)
 {
   json_object obj(out);
   obj.field("generation", pr.generation);
   obj.field("fit", pr.fit);
   obj.field("obs", pr.obs);
-  obj.field("fit_entropy", pr.fit_entropy);
 }
 
 static void append_json(std::string &out, const layers_line &lr)

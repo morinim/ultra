@@ -15,8 +15,6 @@
 #include "kernel/exceptions.h"
 
 #include <algorithm>
-#include <cmath>
-#include <numeric>
 #include <random>
 #include <sstream>
 #include <utility>
@@ -35,6 +33,7 @@ dynamic_data::dynamic_data(const std::string &line) : new_run(line.empty())
         || !(ss >> fit_mean)
         || !(ss >> fit_std_dev)
         || !(ss >> fit_min_val)
+        || !(ss >> fit_entropy)
         || !(ss >> len_mean)
         || !(ss >> len_std_dev)
         || !(ss >> len_max)
@@ -105,6 +104,7 @@ void dynamic_sequence::push_back(const dynamic_data &dd)
   fit_best.push_back(dd.fit_best[0]);
   fit_mean.push_back(dd.fit_mean[0]);
   fit_std_dev.push_back(dd.fit_std_dev[0]);
+  fit_entropy.push_back(dd.fit_entropy);
   len_mean.push_back(dd.len_mean);
   len_std_dev.push_back(dd.len_std_dev);
   len_max.push_back(dd.len_max);
@@ -153,43 +153,9 @@ population_line::population_line(const std::string &line)
   }
 }
 
-bool population_sequence::empty() const noexcept
+bool population_line::empty() const noexcept
 {
   return fit.empty();
-}
-
-void population_sequence::update(population_line &pl)
-{
-  generation = pl.generation;
-
-  fit = std::move(pl.fit);
-  obs = std::move(pl.obs);
-
-  fit_entropy.push_back(calculate_entropy());
-}
-
-// Returns the entropy of the distribution.
-//
-// \f$H(X)=-\sum_{i=1}^n p(x_i) \dot log_b(p(x_i))\f$
-//
-// Offline algorithm: https://en.wikipedia.org/wiki/Online_algorithm.
-double population_sequence::calculate_entropy() const
-{
-  const auto pop_size(static_cast<double>(
-    std::accumulate(obs.begin(), obs.end(), std::size_t{0})));
-  if (pop_size <= 0.0)
-    return 0.0;
-
-  double h(0.0);
-  for (const auto x : obs)
-    if (x > 0)
-    {
-      const auto p(static_cast<double>(x) / pop_size);
-
-      h -= p * std::log2(p);
-    }
-
-  return h;
 }
 
 layers_line::layers_line(const std::string &line) : new_run(line.empty())
@@ -315,6 +281,14 @@ void push_run_entry(Data &&data, std::vector<Run> &runs, Update update)
   }
 }
 
+template<class Data, class Run>
+void push_latest_entry(Data &&data, std::vector<Run> &runs)
+{
+  push_run_entry(std::forward<Data>(data), runs,
+                 [](auto &run, auto &&entry)
+                 { run = std::forward<decltype(entry)>(entry); });
+}
+
 void monitor_state::push(const dynamic_data &data)
 {
   push_run_entry(data, dynamic_runs,
@@ -323,14 +297,12 @@ void monitor_state::push(const dynamic_data &data)
 
 void monitor_state::push(population_line data)
 {
-  push_run_entry(std::move(data), population_runs,
-                 [](auto &run, auto &&entry) { run.update(entry); });
+  push_latest_entry(std::move(data), population_runs);
 }
 
 void monitor_state::push(layers_line data)
 {
-  push_run_entry(std::move(data), layers_runs,
-                 [](auto &run, auto &&entry) { run = std::move(entry); });
+  push_latest_entry(std::move(data), layers_runs);
 }
 
 }  // namespace ultra::wopr

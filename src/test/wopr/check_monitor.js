@@ -82,17 +82,18 @@ function runMonitorHtml(name, preserveStorage = false) {
     "expected histogram count axis with min: 0 baseline");
 
   const tabs = findAllByClass(dash, "tabs");
-  assert(tabs.length === 2, "expected dynamic and population tab bars");
+  assert(tabs.length === 1, "expected dynamic tab bar only");
 
   options.length = 0;
-  tabs[1].children[1].dispatch("click");
+  tabs[0].children[3].dispatch("click");
   assert(options[0].yAxis.name === "Entropy" && options[0].yAxis.scale === true,
     "expected entropy yAxis scale: true");
+  assert(options[0].legend === undefined, "single-series entropy chart should not show a legend");
   const entropyPoints = options[0].series[0].data;
   assert(entropyPoints.length === 2 && entropyPoints[0][0] === 0 && entropyPoints[1][0] === 1,
-    "entropy chart must retain consecutive sample indices");
+    "entropy chart must retain generation indices");
   assert(entropyPoints[0][1] < 1 && entropyPoints[1][1] === 1,
-    "entropy chart must preserve the entropy for each sample");
+    "entropy chart must preserve the entropy for each generation");
 
   options.length = 0;
   tabs[0].children[1].dispatch("click");

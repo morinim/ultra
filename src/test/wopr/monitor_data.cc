@@ -12,10 +12,18 @@
 
 #include "wopr/monitor_data.h"
 
+#include "kernel/evolution.h"
 #include "kernel/exceptions.h"
+#include "kernel/gp/individual.h"
+#include "kernel/search_log.h"
+
+#include "test/fixture1.h"
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "third_party/doctest/doctest.h"
+
+#include <sstream>
+#include <string>
 
 TEST_SUITE("MONITOR DATA")
 {
@@ -118,15 +126,23 @@ TEST_CASE("dynamic_data parsing")
   SUBCASE("valid dynamic data line")
   {
     const dynamic_data dd(
-      "1 0.9 0.5 0.1 0.2 10 2.1 25 {1: 5, 2: 10} (+ x y)");
+      "1 0.9 0.5 0.1 0.2 1.75 10 2.1 25 {1: 5, 2: 10} (+ x y)");
     CHECK(!dd.new_run);
     CHECK(dd.generation == 1);
     CHECK(dd.fit_best[0] == doctest::Approx(0.9));
+    CHECK(dd.fit_entropy == doctest::Approx(1.75));
     CHECK(dd.len_mean == 10);
     CHECK(dd.best_prg == "(+ x y)");
     CHECK(dd.crossover_types.size() == 2);
     CHECK(dd.crossover_types.at(1) == 5);
     CHECK(dd.crossover_types.at(2) == 10);
+  }
+
+  SUBCASE("missing dynamic field throws")
+  {
+    CHECK_THROWS_AS(
+      dynamic_data("1 0.9 0.5 0.1 0.2 1.75 10 2.1 {1: 5} (+ x y)"),
+      ultra::exception::data_format);
   }
 }
 
@@ -146,21 +162,24 @@ TEST_CASE("monitor_state updates histories and handles runs")
   SUBCASE("dynamic records update and separate runs")
   {
     monitor_state state;
-    state.push(dynamic_data("0 0.5 0.3 0.1 0.1 5 1.0 10 {1: 2} (x)"));
-    state.push(dynamic_data("1 0.8 0.4 0.1 0.2 6 1.2 12 {1: 3} (+ x 1)"));
+    state.push(dynamic_data("0 0.5 0.3 0.1 0.1 1.2 5 1.0 10 {1: 2} (x)"));
+    state.push(dynamic_data("1 0.8 0.4 0.1 0.2 0.8 6 1.2 12 {1: 3} (+ x 1)"));
     state.push(dynamic_data(""));  // new run marker
     state.push(dynamic_data(""));  // consecutive blank lines collapse
-    state.push(dynamic_data("0 0.6 0.2 0.05 0.1 4 0.8 8 {1: 1} (y)"));
+    state.push(dynamic_data("0 0.6 0.2 0.05 0.1 0.5 4 0.8 8 {1: 1} (y)"));
 
     REQUIRE(state.dynamic_runs.size() == 2);
     CHECK(state.dynamic_runs[0].size() == 2);
     CHECK(state.dynamic_runs[0].xs[0] == 0);
     CHECK(state.dynamic_runs[0].xs[1] == 1);
+    CHECK(state.dynamic_runs[0].fit_entropy[0] == doctest::Approx(1.2));
+    CHECK(state.dynamic_runs[0].fit_entropy[1] == doctest::Approx(0.8));
     CHECK(state.dynamic_runs[1].size() == 1);
+    CHECK(state.dynamic_runs[1].fit_entropy[0] == doctest::Approx(0.5));
     CHECK(state.dynamic_runs[1].best_prg[0] == "(y)");
   }
 
-  SUBCASE("population records update and separate runs")
+  SUBCASE("population records keep latest generation and separate runs")
   {
     monitor_state state;
     state.push(population_line("0 0.1 10 0.2 20"));
@@ -170,9 +189,11 @@ TEST_CASE("monitor_state updates histories and handles runs")
 
     REQUIRE(state.population_runs.size() == 2);
     CHECK(state.population_runs[0].generation == 1);
-    CHECK(state.population_runs[0].fit_entropy.size() == 2);
+    CHECK(state.population_runs[0].fit.size() == 2);
+    CHECK(state.population_runs[0].obs[0] == 15);
     CHECK(state.population_runs[1].generation == 0);
-    CHECK(state.population_runs[1].fit_entropy.size() == 1);
+    CHECK(state.population_runs[1].fit.size() == 1);
+    CHECK(state.population_runs[1].obs[0] == 30);
   }
 
   SUBCASE("layers records keep latest generation and separate runs")
@@ -189,6 +210,53 @@ TEST_CASE("monitor_state updates histories and handles runs")
     CHECK(state.layers_runs[1].generation == 0);
     CHECK(state.layers_runs[1].fit_mean[0] == doctest::Approx(0.6));
   }
+}
+
+TEST_CASE_FIXTURE(fixture1, "monitor_state parses search_log snapshots")
+{
+  using namespace ultra;
+  using namespace ultra::wopr;
+
+  random::engine().seed(1973);
+  prob.params.population.individuals = 12;
+  prob.params.population.init_subgroups = 2;
+  prob.params.evolution.generations = 2;
+
+  test_evaluator<gp::individual> eva(test_evaluator_type::realistic);
+
+  std::string dyn, lay, pop;
+  search_log logger;
+  logger.dynamic = &dyn;
+  logger.layers = &lay;
+  logger.population = &pop;
+
+  (void)evolution(prob, eva).logger(logger).run<alps_es>();
+
+  monitor_state state;
+  const auto push_lines([&](const std::string &buf, auto push_fn)
+  {
+    std::istringstream ss(buf);
+    for (std::string line; std::getline(ss, line); )
+      push_fn(line);
+  });
+
+  push_lines(dyn, [&](const std::string &l) { state.push(dynamic_data(l)); });
+  push_lines(pop, [&](const std::string &l) { state.push(population_line(l)); });
+  push_lines(lay, [&](const std::string &l) { state.push(layers_line(l)); });
+
+  REQUIRE(state.dynamic_runs.size() == 1);
+  CHECK(state.dynamic_runs[0].size() == 2);
+  CHECK(state.dynamic_runs[0].fit_entropy.size() == 2);
+  for (const double e : state.dynamic_runs[0].fit_entropy)
+    CHECK(e >= 0.0);
+
+  REQUIRE(state.population_runs.size() == 1);
+  CHECK(state.population_runs[0].generation == 1);
+  CHECK(!state.population_runs[0].empty());
+
+  REQUIRE(state.layers_runs.size() == 1);
+  CHECK(state.layers_runs[0].generation == 1);
+  CHECK(!state.layers_runs[0].empty());
 }
 
 }  // TEST_SUITE("MONITOR DATA")

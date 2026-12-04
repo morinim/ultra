@@ -106,7 +106,7 @@ TEST_CASE("monitor writes one-shot ECharts HTML from search logs")
   const auto lay_path(temp_dir / "layers.txt");
   const auto html_path(temp_dir / "monitor.html");
 
-  std::ofstream(dyn_path) << "0 0.9 0.5 0.1 0.1 12 2.0 20 {0:4,1:2} x </script>\n";
+  std::ofstream(dyn_path) << "0 0.9 0.5 0.1 0.1 0.85 12 2.0 20 {0:4,1:2} x </script>\n";
   std::ofstream(pop_path) << "0 0.5 10 0.9 5\n";
   std::ofstream(lay_path) << "0 5 2.5 1.0 1 4 0.5 0.1 0.2 0.9 15\n";
 
@@ -133,6 +133,7 @@ TEST_CASE("monitor writes one-shot ECharts HTML from search logs")
   CHECK_FALSE(html.contains("id=\"details-panel\""));
   CHECK(html.contains("\"live\":false"));
   CHECK(html.contains("\"window\":50"));
+  CHECK(html.contains("\"fit_entropy\":[0.85]"));
   CHECK(html.contains("\"CT0\":[4]"));
   CHECK(html.contains("\"best_prg\":[\"x \\u003c/script\\u003e\"]"));
   CHECK(html.contains("\"fit\":[0.5,0.9]"));
@@ -163,10 +164,10 @@ TEST_CASE("JavaScript monitor renderers configure histogram baseline, tabs and l
   } guard{temp_dir};
 
   monitor_state state;
-  state.push(dynamic_data("0 0.9 0.5 0.1 0.1 12 2.0 20 {0:4,1:2} p0"));
-  state.push(dynamic_data("1 0.95 0.6 0.08 0.12 14 1.5 22 {0:5,1:3} p1"));
+  state.push(dynamic_data("0 0.9 0.5 0.1 0.1 0.99 12 2.0 20 {0:4,1:2} p0"));
+  state.push(dynamic_data("1 0.95 0.6 0.08 0.12 1.0 14 1.5 22 {0:5,1:3} p1"));
   state.push(dynamic_data(""));
-  state.push(dynamic_data("0 0.99 0.7 0.05 0.2 10 1.2 18 {0:6,1:1} p2"));
+  state.push(dynamic_data("0 0.99 0.7 0.05 0.2 0.5 10 1.2 18 {0:6,1:1} p2"));
   state.push(population_line("0 0.5 100 0.9 101"));
   state.push(population_line("1 0.5 100 0.9 100"));
   state.push(population_line(""));
@@ -236,7 +237,7 @@ TEST_CASE("monitor drains newly appended log entries before writing final report
   const auto lay_path(temp_dir / "layers.txt");
   const auto html_path(temp_dir / "monitor.html");
 
-  std::ofstream(dyn_path) << "0 0.9 0.5 0.1 0.1 12 2.0 20 {0:4,1:2} p0\n";
+  std::ofstream(dyn_path) << "0 0.9 0.5 0.1 0.1 0.9 12 2.0 20 {0:4,1:2} p0\n";
   std::ofstream(pop_path) << "0 0.5 10 0.9 5\n";
   std::ofstream(lay_path) << "0 5 2.5 1.0 1 4 0.5 0.1 0.2 0.9 15\n";
 
@@ -289,7 +290,7 @@ TEST_CASE("monitor drains newly appended log entries before writing final report
   REQUIRE(initial_written);
 
   std::ofstream(dyn_path, std::ios::app)
-    << "1 0.95 0.6 0.08 0.12 14 1.5 22 {0:5,1:3} p1\n";
+    << "1 0.95 0.6 0.08 0.12 0.8 14 1.5 22 {0:5,1:3} p1\n";
   std::ofstream(pop_path, std::ios::app) << "1 0.6 12 0.95 8\n";
   std::ofstream(lay_path, std::ios::app)
     << "1 5 2.6 1.0 1 4 0.6 0.1 0.3 0.95 18\n";

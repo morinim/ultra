@@ -20,7 +20,7 @@
     initState: (d, s) => ({
       window: s.window !== undefined ? Number(s.window) : d.window,
       run: s.run !== undefined ? s.run : null,
-      tabs: s.tabs || {},
+      dynTab: s.dynTab || null,
       showBest: s.showBest !== undefined ? s.showBest : true,
       showLongest: s.showLongest !== undefined ? s.showLongest : true,
       bestIdx: s.bestIdx || {}
@@ -28,7 +28,7 @@
     serializeState: (s) => ({
       window: s.window,
       run: s.run,
-      tabs: s.tabs,
+      dynTab: s.dynTab,
       showBest: s.showBest,
       showLongest: s.showLongest,
       bestIdx: s.bestIdx
@@ -166,8 +166,8 @@
     return arr.slice(arr.length - state.window);
   }
 
-  function makeTabbedView(container, sectionKey, tabSpecs, renderBody) {
-    let activeTab = state.tabs[sectionKey] || tabSpecs[0][0];
+  function makeTabbedView(container, tabSpecs, renderBody) {
+    let activeTab = state.dynTab || tabSpecs[0][0];
 
     const tabs = h("div", { className: "tabs" });
     const content = h("div");
@@ -183,7 +183,7 @@
       const b = h("button", { type: "button", className: activeTab === id ? "active" : "" }, title);
       b.addEventListener("click", () => {
         activeTab = id;
-        state.tabs[sectionKey] = id;
+        state.dynTab = id;
         for (const child of tabs.children) child.classList.remove("active");
         b.classList.add("active");
         saveState();
@@ -201,7 +201,7 @@
     return {
       backgroundColor: "transparent",
       tooltip: { trigger: "axis" },
-      legend: { top: 4, textStyle: { color: "#cfd8e3" } },
+      legend: series.length > 1 ? { top: 4, textStyle: { color: "#cfd8e3" } } : undefined,
       grid: baseGrid({ right: 16, top: 34, bottom: 38 }),
       xAxis: splitAxis({ name: xLabel, nameLocation: "middle", nameGap: 24, scale: true }),
       yAxis: splitAxis({ name: yLabel, scale: true }),
@@ -286,8 +286,13 @@
     }
 
     makeTabbedView(
-      container, "dyn",
-      [["fitness", "Fitness dynamic"], ["length", "Length dynamic"], ["crossover", "Crossover dynamics"]],
+      container,
+      [
+        ["fitness", "Fitness dynamic"],
+        ["length", "Length dynamic"],
+        ["crossover", "Crossover dynamics"],
+        ["entropy", "Fitness entropy"]
+      ],
       (activeTab, content, tabCharts, drawTab) => {
         const xs = sliceWindow(dr.xs);
         const spec = dynamicErrorTabs[activeTab];
@@ -325,7 +330,7 @@
             sliceWindow(dr[spec.meanKey]), sliceWindow(dr[spec.sdKey]),
             spec.extraLabel, sliceWindow(dr[spec.extraKey]), state[spec.stateKey]
           ));
-        } else {
+        } else if (activeTab === "crossover") {
           const box = h("div", { className: "chart-box" });
           content.appendChild(box);
           const series = [];
@@ -336,56 +341,58 @@
           }
           initChart(box, tabCharts).setOption(
             makeLineChartOption("Generation", "Crossover spreading", series));
+        } else {
+          const box = h("div", { className: "chart-box" });
+          content.appendChild(box);
+          const ys = sliceWindow(dr.fit_entropy || []);
+          const pts = xs.map((x, idx) => [x, ys[idx]]);
+          initChart(box, tabCharts).setOption(
+            makeLineChartOption("Generation", "Entropy", [{
+              name: "Entropy",
+              type: "line",
+              showSymbol: false,
+              itemStyle: { color: primaryColor() },
+              areaStyle: { color: primaryFill(0.25) },
+              data: pts
+            }]));
         }
       }
     );
   }
 
-  function renderPopulation(container) {
+  function renderSingleRun(container, runs, hasData, emptyMsg, makeOption) {
     const run = selectedRunIndex();
-    const pr = (data.population_runs || [])[run];
-    if (!pr || !pr.fit || !pr.fit.length) {
-      container.appendChild(h("div", { className: "note" }, "No population data for this run."));
-      return;
-    }
-
-    makeTabbedView(
-      container, "pop",
-      [["hist", "Fitness histogram"], ["entropy", "Fitness entropy"]],
-      (activeTab, content, tabCharts) => {
-        const box = h("div", { className: "chart-box" });
-        content.appendChild(box);
-        const isHist = activeTab === "hist";
-        const pts = isHist
-          ? pr.fit.map((f, idx) => [f, pr.obs[idx]])
-          : pr.fit_entropy.map((entropy, idx) => [idx, entropy]);
-
-        initChart(box, tabCharts).setOption({
-          backgroundColor: "transparent",
-          title: chartTitle("Generation " + pr.generation),
-          tooltip: { trigger: "axis" },
-          grid: baseGrid({ right: 16, top: 36, bottom: 38 }),
-          xAxis: splitAxis({ name: isHist ? "Fitness" : "Generation", nameLocation: "middle", nameGap: 24, scale: true }),
-          yAxis: splitAxis(isHist ? { name: "Individuals", min: 0 } : { name: "Entropy", scale: true }),
-          series: [isHist
-            ? { type: "bar", itemStyle: { color: barColor() }, data: pts }
-            : { type: "line", showSymbol: false, itemStyle: { color: primaryColor() }, areaStyle: { color: primaryFill(0.25) }, data: pts }]
-        });
-      }
-    );
-  }
-
-  function renderLayerRun(container, hasData, makeOption) {
-    const run = selectedRunIndex();
-    const lr = (data.layers_runs || [])[run];
-    if (!lr || !hasData(lr)) {
-      container.appendChild(h("div", { className: "note" }, "No layer data for this run."));
+    const item = (runs || [])[run];
+    if (!item || !hasData(item)) {
+      container.appendChild(h("div", { className: "note" }, emptyMsg));
       return;
     }
 
     const box = h("div", { className: "chart-box" });
     container.appendChild(box);
-    initChart(box).setOption(makeOption(lr));
+    initChart(box).setOption(makeOption(item));
+  }
+
+  function renderPopulation(container) {
+    renderSingleRun(
+      container,
+      data.population_runs,
+      (pr) => pr.fit && pr.fit.length,
+      "No population data for this run.",
+      (pr) => ({
+        backgroundColor: "transparent",
+        title: chartTitle("Generation " + pr.generation),
+        tooltip: { trigger: "axis" },
+        grid: baseGrid({ right: 16, top: 36, bottom: 38 }),
+        xAxis: splitAxis({ name: "Fitness", nameLocation: "middle", nameGap: 24, scale: true }),
+        yAxis: splitAxis({ name: "Individuals", min: 0 }),
+        series: [{ type: "bar", itemStyle: { color: barColor() }, data: pr.fit.map((f, idx) => [f, pr.obs[idx]]) }]
+      })
+    );
+  }
+
+  function renderLayerRun(container, hasData, makeOption) {
+    renderSingleRun(container, data.layers_runs, hasData, "No layer data for this run.", makeOption);
   }
 
   function renderLayersFit(container) {
