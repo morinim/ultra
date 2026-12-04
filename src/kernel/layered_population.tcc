@@ -21,30 +21,34 @@ namespace internal
 {
 
 template<LayeredPopulation P>
-[[nodiscard]] std::size_t random_layer_index(const P &p)
+[[nodiscard]] auto random_position(const P &p)
 {
   Expects(p.layers());
-  Expects(p.size());
+
+  const auto total(p.size());
+  Expects(total);
 
   // With multiple layers we cannot be sure that every layer has the same
-  // number of individuals. So the simple (and fast) solution:
-  //
-  //     return random::sup(p.layers());
-  //
-  // isn't appropriate.
+  // number of individuals.
 
-  auto idx(random::sup(p.size()));
+  auto offset(random::sup(total));
+  auto it(p.range_of_layers().begin());
+  std::size_t layer_index(0);
 
-  for (std::size_t layer(0); const auto &l : p.range_of_layers())
+  while (offset >= it->size())
   {
-    if (idx < l.size())
-      return layer;
-
-    idx -= l.size();
-    ++layer;
+    offset -= it->size();
+    ++it;
+    ++layer_index;
   }
 
-  return p.layers() - 1;
+  struct selection
+  {
+    decltype(it) layer;
+    typename P::coord coordinate;
+  };
+
+  return selection{it, {layer_index, offset}};
 }
 
 }  // namespace internal
@@ -357,22 +361,21 @@ namespace random
 template<LayeredPopulation P>
 const auto &subgroup(const P &p)
 {
-  return p.layer(internal::random_layer_index(p));
+  return *internal::random_position(p).layer;
 }
 
 ///
 /// Selects a random individual coordinate from a layered population.
 ///
-/// The layer is chosen proportionally to its size, then a coordinate is
-/// sampled uniformly within the selected layer.
+/// A single random offset across all individuals determines both the layer
+/// and the coordinate within it, giving every individual equal probability.
 ///
 /// \related layered_population
 ///
 template<LayeredPopulation P>
 typename P::coord coord(const P &p)
 {
-  const auto layer_i(internal::random_layer_index(p));
-  return {layer_i, random::coord(p.layer(layer_i))};
+  return internal::random_position(p).coordinate;
 }
 
 }  // namespace random

@@ -390,6 +390,48 @@ TEST_CASE_FIXTURE(fixture1, "random::coord()")
   }
 }
 
+TEST_CASE_FIXTURE(fixture1, "Random sampling skips empty layers")
+{
+  using namespace ultra;
+
+  random::engine().seed(1973u);
+  prob.params.population.individuals    = 3;
+  prob.params.population.min_individuals = 1;
+  prob.params.population.init_subgroups = 4;
+
+  layered_population<gp::individual> pop(prob);
+  pop.layer(1).clear();
+
+  std::size_t first_layer(0);
+
+  SUBCASE("Empty leading layers")
+  {
+    pop.layer(0).clear();
+    first_layer = 2;
+  }
+
+  SUBCASE("Empty middle layers")
+  {
+    pop.layer(2).clear();
+  }
+
+  bool seen[4] {};
+  for (unsigned i(0); i < 256; ++i)
+  {
+    const auto c(random::coord(pop));
+    REQUIRE(c.layer_index < pop.layers());
+    CHECK((c.layer_index == first_layer || c.layer_index == 3));
+    CHECK(c.individual_coord < pop.layer(c.layer_index).size());
+    seen[c.layer_index] = true;
+
+    const auto &layer(random::subgroup(pop));
+    CHECK((&layer == &pop.layer(first_layer) || &layer == &pop.layer(3)));
+  }
+
+  CHECK(seen[first_layer]);
+  CHECK(seen[3]);
+}
+
 TEST_CASE_FIXTURE(fixture1, "range_of_layers")
 {
   using namespace ultra;
