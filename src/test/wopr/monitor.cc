@@ -112,9 +112,9 @@ TEST_CASE("monitor writes one-shot ECharts HTML from search logs")
 
   monitor::options opts;
   opts.slog.base_dir = temp_dir;
-  opts.slog.dynamic_file_path = dyn_path;
-  opts.slog.population_file_path = pop_path;
-  opts.slog.layers_file_path = lay_path;
+  opts.slog.dynamic = dyn_path;
+  opts.slog.population = pop_path;
+  opts.slog.layers = lay_path;
   opts.window = 50;
   opts.html_output = html_path;
   opts.interval = 0;
@@ -176,9 +176,9 @@ TEST_CASE("JavaScript monitor renderers configure histogram baseline, tabs and l
   state.push(layers_line("1 6 3.0 1.0 2 5 0.6 0.1 0.3 0.95 20"));
 
   monitor::options opts;
-  opts.slog.dynamic_file_path = temp_dir / "dynamic.txt";
-  opts.slog.population_file_path = temp_dir / "population.txt";
-  opts.slog.layers_file_path = temp_dir / "layers.txt";
+  opts.slog.dynamic = temp_dir / "dynamic.txt";
+  opts.slog.population = temp_dir / "population.txt";
+  opts.slog.layers = temp_dir / "layers.txt";
   opts.interval = 2;
 
   REQUIRE(write_monitor_html(temp_dir / "monitor_oneshot.html",
@@ -242,9 +242,9 @@ TEST_CASE("monitor drains newly appended log entries before writing final report
 
   monitor::options opts;
   opts.slog.base_dir = temp_dir;
-  opts.slog.dynamic_file_path = dyn_path;
-  opts.slog.population_file_path = pop_path;
-  opts.slog.layers_file_path = lay_path;
+  opts.slog.dynamic = dyn_path;
+  opts.slog.population = pop_path;
+  opts.slog.layers = lay_path;
   opts.html_output = html_path;
   opts.interval = 60;
 

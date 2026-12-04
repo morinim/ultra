@@ -17,110 +17,111 @@
 #if !defined(ULTRA_SEARCH_LOG_TCC)
 #define      ULTRA_SEARCH_LOG_TCC
 
-template<Individual I, Fitness F>
-void search_log::save_dynamic(const summary<I, F> &sum,
-                              const distribution<F> &fit_dist)
+void search_log::write_snapshot_line(sink &s, unsigned generation, auto &&body)
 {
-  if (!dynamic_file.is_open())
+  if (s.empty())
     return;
 
-  if (sum.generation == 0)
-    dynamic_file << "\n\n";
+  std::ostringstream out;
+  if (generation == 0)
+    out << "\n\n";
+  out << generation;
 
-  dynamic_file << sum.generation;
+  body(out);
 
-  const auto best(sum.best());
-  if (best.ind.empty())
-    dynamic_file << " ?";
-  else
-    dynamic_file << ' ' << best.fit;
+  out << '\n';
+  s.write_append(base_dir, out.view());
+}
 
-  const auto length_dist(sum.az.length_dist());
-  dynamic_file << ' ' << fit_dist.mean()
-               << ' ' << fit_dist.standard_deviation()
-               << ' ' << fit_dist.min()
-               << ' ' << static_cast<unsigned>(length_dist.mean())
-               << ' ' << length_dist.standard_deviation()
-               << ' ' << static_cast<unsigned>(length_dist.max());
-
-  dynamic_file << " {";
-  for (bool first(true); const auto &[k, v] : sum.az.crossover_types())
+template<Individual I, Fitness F>
+void search_log::save_dynamic(const ultra::summary<I, F> &sum,
+                              const distribution<F> &fit_dist)
+{
+  write_snapshot_line(dynamic, sum.generation, [&](std::ostream &out)
   {
-    if (!first)
-      dynamic_file << ',';
+    const auto best(sum.best());
+    if (best.ind.empty())
+      out << " ?";
+    else
+      out << ' ' << best.fit;
 
-    first = false;
-    dynamic_file << k << ':' << v;
-  }
-  dynamic_file << '}';
+    const auto length_dist(sum.az.length_dist());
+    out << ' ' << fit_dist.mean()
+        << ' ' << fit_dist.standard_deviation()
+        << ' ' << fit_dist.min()
+        << ' ' << static_cast<unsigned>(length_dist.mean())
+        << ' ' << length_dist.standard_deviation()
+        << ' ' << static_cast<unsigned>(length_dist.max());
 
-  if (best.ind.empty())
-    dynamic_file << " ?";
-  else
-    dynamic_file << " \"" << out::in_line << best.ind << '"';
+    out << " {";
+    for (bool first(true); const auto &[k, v] : sum.az.crossover_types())
+    {
+      if (!first)
+        out << ',';
 
-  dynamic_file << '\n' << std::flush;
+      first = false;
+      out << k << ':' << v;
+    }
+    out << '}';
+
+    if (best.ind.empty())
+      out << " ?";
+    else
+      out << " \"" << out::in_line << best.ind << '"';
+  });
 }
 
 template<Fitness F>
 void search_log::save_population(unsigned generation,
                                  const distribution<F> &fit_dist)
 {
-  if (!population_file.is_open())
-    return;
-
-  if (generation == 0)
-    population_file << "\n\n";
-
-  population_file << generation;
-
-  const auto min_val(fit_dist.min());
-  const auto max_val(fit_dist.max());
-  const auto range(max_val - min_val);
-
-  // If binning is disabled or the population already has fewer unique values
-  // than the bin budget, write the exact observations.
-  if (const auto &seen(fit_dist.seen());
-      !population_bins || seen.size() <= population_bins || !isfinite(range))
+  write_snapshot_line(population, generation, [&](std::ostream &out)
   {
-    for (const auto &[fit, freq] : fit_dist.seen())
-      population_file << ' ' << std::fixed << std::scientific << fit << ' '
-                      << freq;
-  }
-  else if (range > 0)
-  {
-    const auto step(range / static_cast<double>(population_bins));
-    std::vector<std::uintmax_t> counts(population_bins, 0);
+    const auto min_val(fit_dist.min());
+    const auto max_val(fit_dist.max());
+    const auto range(max_val - min_val);
 
-    // Distribute observations into bins.
-    for (const auto &[fit, freq] : seen)
+    // If binning is disabled or the population already has fewer unique values
+    // than the bin budget, write the exact observations.
+    if (const auto &seen(fit_dist.seen());
+        !population_bins || seen.size() <= population_bins || !isfinite(range))
     {
-      if (fit <= min_val)
-        counts.front() += freq;
-      else if (fit >= max_val)
-        counts.back() += freq;
-      else
-      {
-        const auto bin(static_cast<std::size_t>((fit - min_val) / step));
-        counts[std::min(bin, population_bins - 1)] += freq;
-      }
+      for (const auto &[fit, freq] : fit_dist.seen())
+        out << ' ' << std::fixed << std::scientific << fit << ' ' << freq;
     }
+    else if (range > 0)
+    {
+      const auto step(range / static_cast<double>(population_bins));
+      std::vector<std::uintmax_t> counts(population_bins, 0);
 
-    // Output only non-empty bins (using bin midpoint as the representative
-    // fitness).
-    for (std::size_t b(0); b < population_bins; ++b)
-      if (counts[b])
+      // Distribute observations into bins.
+      for (const auto &[fit, freq] : seen)
       {
-        const auto center(min_val + (static_cast<double>(b) + 0.5) * step);
-        population_file << ' ' << std::fixed << std::scientific << center
-                        << ' ' << counts[b];
+        if (fit <= min_val)
+          counts.front() += freq;
+        else if (fit >= max_val)
+          counts.back() += freq;
+        else
+        {
+          const auto bin(static_cast<std::size_t>((fit - min_val) / step));
+          counts[std::min(bin, population_bins - 1)] += freq;
+        }
       }
-  }
-  else  // all individuals have the exact same fitness
-    population_file << ' ' << std::fixed << std::scientific << min_val
-                    << ' ' << fit_dist.size();
 
-  population_file << '\n' << std::flush;
+      // Output only non-empty bins (using bin midpoint as the representative
+      // fitness).
+      for (std::size_t b(0); b < population_bins; ++b)
+        if (counts[b])
+        {
+          const auto center(min_val + (static_cast<double>(b) + 0.5) * step);
+          out << ' ' << std::fixed << std::scientific << center
+              << ' ' << counts[b];
+        }
+    }
+    else  // all individuals have the exact same fitness
+      out << ' ' << std::fixed << std::scientific << min_val
+          << ' ' << fit_dist.size();
+  });
 }
 
 ///
@@ -131,50 +132,41 @@ void search_log::save_population(unsigned generation,
 ///
 template<Population P, Fitness F>
 void search_log::save_layers(
-  const P &pop, const summary<std::ranges::range_value_t<P>, F> &sum)
+  const P &pop, const ultra::summary<std::ranges::range_value_t<P>, F> &sum)
 {
-  if (!layers_file.is_open())
-    return;
-
-  const auto &params(pop.problem().params);
-
-  if (sum.generation == 0)
-    layers_file << "\n\n";
-
-  layers_file << sum.generation;
-
-  const auto layers(pop.layers());
-  for (std::size_t l(0); l < layers; ++l)
+  write_snapshot_line(layers, sum.generation, [&](std::ostream &out)
   {
-    layers_file << ' ';
+    const auto nlayers(pop.layers());
+    for (std::size_t l(0); l < nlayers; ++l)
+    {
+      out << ' ';
 
-    if (const auto ma(params.alps.max_age(l, layers));
-        ma == std::numeric_limits<decltype(ma)>::max())
-      layers_file << '0';
-    else
-      layers_file << ma + 1;
+      if (const auto ma(pop.problem().params.alps.max_age(l, nlayers));
+          ma == std::numeric_limits<decltype(ma)>::max())
+        out << '0';
+      else
+        out << ma + 1;
 
-    const auto &current_layer(pop.layer(l));
+      const auto &current_layer(pop.layer(l));
 
-    const auto &age_dist(sum.az.age_dist(current_layer));
-    const auto &fit_dist(sum.az.fit_dist(current_layer));
+      const auto &age_dist(sum.az.age_dist(current_layer));
+      const auto &fit_dist(sum.az.fit_dist(current_layer));
 
-    layers_file << ' ' << age_dist.mean()
-                << ' ' << age_dist.standard_deviation()
-                << ' ' << static_cast<unsigned>(age_dist.min())
-                << ' ' << static_cast<unsigned>(age_dist.max())
-                << ' ' << fit_dist.mean()
-                << ' ' << fit_dist.standard_deviation()
-                << ' ' << fit_dist.min()
-                << ' ' << fit_dist.max()
-                << ' ' << current_layer.size();
-  }
-
-  layers_file << '\n' << std::flush;
+      out << ' ' << age_dist.mean()
+          << ' ' << age_dist.standard_deviation()
+          << ' ' << static_cast<unsigned>(age_dist.min())
+          << ' ' << static_cast<unsigned>(age_dist.max())
+          << ' ' << fit_dist.mean()
+          << ' ' << fit_dist.standard_deviation()
+          << ' ' << fit_dist.min()
+          << ' ' << fit_dist.max()
+          << ' ' << current_layer.size();
+    }
+  });
 }
 
 ///
-/// Saves working / statistical information in a log file.
+/// Saves working / statistical information to the configured snapshot sinks.
 ///
 /// Data are written in a CSV-like fashion and are partitioned in blocks
 /// separated by two blank lines:
@@ -189,17 +181,15 @@ void search_log::save_layers(
 ///     data_1 [space] data_2 [space] ... [space] data_n
 ///
 /// We use this format, instead of XML, because statistics are produced
-/// incrementally, making it easy and fast to append new data to a CSV-like
-/// file. Additionally, extracting and plotting data with GNU Plot is simple.
+/// incrementally, making it easy and fast to append new data. Additionally,
+/// extracting and plotting data with GNU Plot is simple.
 ///
 template<Population P, Fitness F>
 void search_log::save_snapshot(
-  const P &pop, const summary<std::ranges::range_value_t<P>, F> &sum)
+  const P &pop, const ultra::summary<std::ranges::range_value_t<P>, F> &sum)
 {
-  if ((!dynamic_file_path.empty() && !dynamic_file.is_open())
-      || (!layers_file_path.empty() && !layers_file.is_open())
-      || (!population_file_path.empty() && !population_file.is_open()))
-    open();
+  if (!is_valid())
+    return;
 
   const auto fit_dist(sum.az.fit_dist());
 
@@ -212,7 +202,7 @@ template<Individual I, Fitness F> void search_log::save_summary(
   const search_stats<I, F> &stats,
   const model_measurements<F> &threshold) const
 {
-  if (!is_valid() || summary_file_path.empty())
+  if (!is_valid() || summary.empty())
     return;
 
   tinyxml2::XMLPrinter doc;
@@ -289,9 +279,7 @@ template<Individual I, Fitness F> void search_log::save_summary(
   const std::string base_xml(doc.CStr());
   const std::string signed_xml(ultra::crc32::embed_xml_signature(base_xml));
 
-  if (std::ofstream out(build_path(summary_file_path), std::ios::binary); out)
-    out.write(signed_xml.data(),
-              static_cast<std::streamsize>(signed_xml.size()));
+  summary.write_replace(base_dir, signed_xml);
 }
 
 #endif  // include guard

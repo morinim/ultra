@@ -18,56 +18,119 @@
 #include "kernel/search_stats.h"
 #include "utility/xml_tools.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <ostream>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <variant>
 
 namespace ultra
 {
 
+///
+/// Collects and writes evolution snapshots and run summaries.
+///
+/// Each log channel (`dynamic`, `layers`, `population`, `summary`) writes to
+/// a `sink` targeting a file path, a caller-owned `std::ostream`, an in-memory
+/// `std::string` buffer, or nothing when disabled.
+///
 class search_log
 {
 public:
+  /// Output destination for a single log channel.
+  ///
+  /// Represents one of four mutually exclusive targets: disabled
+  /// (`std::monostate`), a filesystem path, a non-owning `std::ostream *`,
+  /// or a non-owning `std::string *` buffer.
+  class sink
+  {
+  public:
+    // ---- Constructors ----
+    sink() = default;
+
+    // Prevents `sink = nullptr` from hitting `const char *` (which would be UB
+    // when passed to `std::filesystem::path`).
+    sink(std::nullptr_t) noexcept {}
+
+    // File paths.
+    sink(const char *p) : sink(std::filesystem::path(p)) {}
+    sink(const std::string &p) : sink(std::filesystem::path(p)) {}
+    sink(std::string_view p) : sink(std::filesystem::path(p)) {}
+    sink(std::filesystem::path);
+
+    // In-memory / stream targets (non-owning).
+    sink(std::string *buf) noexcept : target_(buf ? target_t{buf} : target_t{}) {}
+    sink(std::ostream &os) noexcept : target_(&os) {}
+
+    /// Checks whether logging on this sink is disabled.
+    /// \return `true` if no destination is configured
+    [[nodiscard]] bool empty() const noexcept
+    {
+      return std::holds_alternative<std::monostate>(target_);
+    }
+
+    [[nodiscard]] const std::filesystem::path *path() const noexcept;
+
+    [[nodiscard]] bool is_valid(std::string_view) const;
+    bool write_append(const std::filesystem::path &, std::string_view);
+    bool write_replace(const std::filesystem::path &, std::string_view) const;
+
+  private:
+    struct file_target
+    {
+      std::filesystem::path path {};
+      std::unique_ptr<std::ofstream> owned_file {};
+    };
+
+    using target_t = std::variant<std::monostate, file_target, std::ostream *,
+                                  std::string *>;
+
+    target_t target_ {};
+  };
+
   static constexpr auto default_dynamic_file {"dynamic.txt"};
   static constexpr auto default_layers_file {"layers.txt"};
   static constexpr auto default_population_file {"population.txt"};
   static constexpr auto default_summary_file {"summary.xml"};
 
   template<Population P, Fitness F> void save_snapshot(
-    const P &, const summary<std::ranges::range_value_t<P>, F> &);
+    const P &, const ultra::summary<std::ranges::range_value_t<P>, F> &);
 
   template<Individual I, Fitness F> void save_summary(
     const search_stats<I, F> &, const model_measurements<F> &) const;
 
   [[nodiscard]] bool is_valid() const;
 
-  /// A base common path for log files.
+  /// Common base directory for relative log file paths.
   /// \note
-  /// A single log file can overwrite this path specifying an absolute path.
+  /// An individual sink overrides this by specifying an absolute path.
   std::filesystem::path base_dir {};
 
-  /// The path to the XML file used to save real-time information.
+  /// Output sink for per-generation evolution progress data.
   /// \note
-  /// If this is an empty string, logging of real-time information is disabled.
-  std::filesystem::path dynamic_file_path {default_dynamic_file};
+  /// An empty sink disables real-time logging.
+  sink dynamic {default_dynamic_file};
 
-  /// The path to the XML file used to save layer-specific information.
+  /// Output sink for ALPS layer-specific statistics.
   /// \note
-  /// If this is an empty string, logging of layer-related information is
-  /// disabled.
-  std::filesystem::path layers_file_path {default_layers_file};
+  /// An empty sink disables layer logging.
+  sink layers {default_layers_file};
 
-  /// The path to the XML file used to save population-specific information.
+  /// Output sink for population fitness distribution snapshots.
   /// \note
-  /// If this is an empty string, logging of population-related information is
-  /// disabled.
+  /// An empty sink disables population logging.
   /// \warning
   /// Enabling this log with large populations has a big performance impact.
-  std::filesystem::path population_file_path {default_population_file};
+  sink population {default_population_file};
 
-  /// The path to the XML file used to save summary information.
+  /// Output sink for the final CRC32-signed XML run summary.
   /// \note
-  /// If this is an empty string, logging of summary information is disabled.
-  std::filesystem::path summary_file_path {default_summary_file};
+  /// An empty sink disables summary logging.
+  sink summary {default_summary_file};
 
   /// Maximum number of fitness histogram bins saved in the population log.
   /// When non-zero, populations with more unique fitness values than this limit
@@ -76,19 +139,13 @@ public:
   std::size_t population_bins {50};
 
 private:
-  [[nodiscard]] std::filesystem::path build_path(
-    const std::filesystem::path &) const;
-  bool open();
+  void write_snapshot_line(sink &, unsigned, auto &&);
 
   template<Individual I, Fitness F> void save_dynamic(
-    const summary<I, F> &, const distribution<F> &);
+    const ultra::summary<I, F> &, const distribution<F> &);
   template<Population P, Fitness F> void save_layers(
-    const P &, const summary<std::ranges::range_value_t<P>, F> &);
+    const P &, const ultra::summary<std::ranges::range_value_t<P>, F> &);
   template<Fitness F> void save_population(unsigned, const distribution<F> &);
-
-  std::ofstream dynamic_file;
-  std::ofstream layers_file;
-  std::ofstream population_file;
 };  // search_log
 
 [[nodiscard]] std::filesystem::path basename_from_summary(

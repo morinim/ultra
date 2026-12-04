@@ -12,13 +12,169 @@
 
 #include "kernel/search_log.h"
 
+namespace
+{
+
+[[nodiscard]] std::filesystem::path resolve_path(
+  const std::filesystem::path &dir, const std::filesystem::path &p)
+{
+  return p.is_absolute() ? p : dir / p;
+}
+
+[[nodiscard]] bool write_stream(std::ostream &os, std::string_view data)
+{
+  os.write(data.data(), static_cast<std::streamsize>(data.size()));
+  os.flush();
+  return static_cast<bool>(os);
+}
+
+}  // namespace
+
 namespace ultra
 {
 
-std::filesystem::path search_log::build_path(
-  const std::filesystem::path &f) const
+search_log::sink::sink(std::filesystem::path p)
+  : target_(p.empty() ? target_t{} : target_t{file_target{std::move(p)}})
 {
-  return f.is_absolute() ? f : base_dir / f;
+}
+
+///
+/// Returns the configured file path, if this sink targets a file.
+///
+/// \return pointer to the stored path, or `nullptr` for non-file sinks
+///
+const std::filesystem::path *search_log::sink::path() const noexcept
+{
+  const auto *ft(std::get_if<file_target>(&target_));
+  return ft ? &ft->path : nullptr;
+}
+
+///
+/// Appends `data` to the sink, lazily opening a file in append mode.
+///
+/// \param[in] dir  base directory prepended to relative file paths
+/// \param[in] data text chunk to append
+/// \return         `true` on success (or when the sink is empty)
+///
+bool search_log::sink::write_append(const std::filesystem::path &dir,
+                                    std::string_view data)
+{
+  return std::visit(
+    [&dir, data](auto &dst) -> bool
+    {
+      using T = std::decay_t<decltype(dst)>;
+
+      if constexpr (std::is_same_v<T, std::monostate>)
+        return true;
+      else if constexpr (std::is_same_v<T, file_target>)
+      {
+        if (!dst.owned_file)
+        {
+          const auto full_path(resolve_path(dir, dst.path));
+          auto file(std::make_unique<std::ofstream>(full_path,
+                                                    std::ios_base::app));
+          if (!file->is_open())
+          {
+            ultraWARNING("Cannot open log file {}", full_path.string());
+            return false;
+          }
+
+          dst.owned_file = std::move(file);
+        }
+
+        return write_stream(*dst.owned_file, data);
+      }
+      else if constexpr (std::is_same_v<T, std::ostream *>)
+        return write_stream(*dst, data);
+      else if constexpr (std::is_same_v<T, std::string *>)
+      {
+        dst->append(data);
+        return true;
+      }
+    }, target_);
+}
+
+///
+/// Writes `data` to the sink, replacing file or string buffer contents.
+///
+/// \param[in] dir  base directory prepended to relative file paths
+/// \param[in] data complete payload to write
+/// \return         `true` on success (or when the sink is empty)
+///
+bool search_log::sink::write_replace(const std::filesystem::path &dir,
+                                     std::string_view data) const
+{
+  return std::visit(
+    [&dir, data](const auto &dst) -> bool
+    {
+      using T = std::decay_t<decltype(dst)>;
+
+      if constexpr (std::is_same_v<T, std::monostate>)
+        return true;
+      else if constexpr (std::is_same_v<T, file_target>)
+      {
+        const auto full_path(resolve_path(dir, dst.path));
+        std::ofstream out(full_path, std::ios::binary);
+        if (!out)
+        {
+          ultraWARNING("Cannot open file {}", full_path.string());
+          return false;
+        }
+
+        return write_stream(out, data);
+      }
+      else if constexpr (std::is_same_v<T, std::ostream *>)
+        return write_stream(*dst, data);
+      else if constexpr (std::is_same_v<T, std::string *>)
+      {
+        dst->assign(data);
+        return true;
+      }
+    }, target_);
+}
+
+///
+/// Validates the sink target.
+///
+/// \param[in] name human-readable sink name used in diagnostic messages
+/// \return         `true` if the sink target is valid
+///
+bool search_log::sink::is_valid(std::string_view name) const
+{
+  return std::visit(
+    [name](const auto &dst) -> bool
+    {
+      using T = std::decay_t<decltype(dst)>;
+
+      if constexpr (std::is_same_v<T, std::monostate>)
+        return true;
+      else if constexpr (std::is_same_v<T, file_target>)
+      {
+        if (!dst.path.has_filename())
+        {
+          ultraERROR("`{}` must specify a file ({})", name, dst.path.string());
+          return false;
+        }
+
+        return true;
+      }
+      else if constexpr (std::is_same_v<T, std::ostream *>)
+      {
+        if (!*dst)
+        {
+          ultraERROR("`{}` stream is not in a valid state", name);
+          return false;
+        }
+
+        return true;
+      }
+      else if constexpr (std::is_same_v<T, std::string *>)
+      {
+        // `sink(std::string *)` collapses `nullptr` to `std::monostate` so
+        // `dst` cannot be null.
+        return true;
+      }
+    }, target_);
 }
 
 std::filesystem::path dynamic_from_basename(const std::string &basename)
@@ -67,80 +223,12 @@ bool search_log::is_valid() const
   if (base_dir.has_filename())
   {
     ultraERROR("Wrong base directory for search logs (contains the file `{}"
-                 "` instead of a directory)", base_dir.string());
+               "` instead of a directory)", base_dir.string());
     return false;
   }
 
-  if (!dynamic_file_path.empty() && !dynamic_file_path.has_filename())
-  {
-    ultraERROR("`dynamic_file_path` must specify a file ({})",
-                 dynamic_file_path.string());
-    return false;
-  }
-
-  if (!population_file_path.empty() && !population_file_path.has_filename())
-  {
-    ultraERROR("`population_file_path` must specify a file ({})",
-                 population_file_path.string());
-    return false;
-  }
-
-  if (!layers_file_path.empty() && !layers_file_path.has_filename())
-  {
-    ultraERROR("`layers_file_path` must specify a file ({})",
-                 layers_file_path.string());
-    return false;
-  }
-
-  if (!summary_file_path.empty() && !summary_file_path.has_filename())
-  {
-    ultraERROR("`summary_file_path` must specify a file ({})",
-                 summary_file_path.string());
-    return false;
-  }
-
-  return true;
-}
-
-bool search_log::open()
-{
-  if (!is_valid())
-    return false;
-
-  if (!dynamic_file_path.empty() && !dynamic_file.is_open())
-  {
-    const auto path(build_path(dynamic_file_path));
-    dynamic_file.open(path, std::ios_base::app);
-    if (!dynamic_file.is_open())
-    {
-      ultraWARNING("Cannot open dynamic file {}", path.string());
-      return false;
-    }
-  }
-
-  if (!population_file_path.empty() && !population_file.is_open())
-  {
-    const auto path(build_path(population_file_path));
-    population_file.open(path, std::ios_base::app);
-    if (!population_file.is_open())
-    {
-      ultraWARNING("Cannot open population file {}", path.string());
-      return false;
-    }
-  }
-
-  if (!layers_file_path.empty() && !layers_file.is_open())
-  {
-    const auto path(build_path(layers_file_path));
-    layers_file.open(path, std::ios_base::app);
-    if (!layers_file.is_open())
-    {
-      ultraWARNING("Cannot open layers file {}", path.string());
-      return false;
-    }
-  }
-
-  return true;
+  return dynamic.is_valid("dynamic") && population.is_valid("population")
+         && layers.is_valid("layers") && summary.is_valid("summary");
 }
 
 }  // namespace ultra

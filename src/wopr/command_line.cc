@@ -151,18 +151,17 @@ std::expected<monitor::options, std::string> finish_monitor(
     return std::unexpected(log_folder.string() + " isn't a directory.");
 
   options.slog.base_dir = log_folder;
-  options.slog.summary_file_path = "";
+  options.slog.summary = {};
 
-  options.slog.dynamic_file_path = build_path(log_folder, cli.dynamic_file);
-  options.slog.layers_file_path = build_path(log_folder, cli.layers_file);
-  options.slog.population_file_path =
-    build_path(log_folder, cli.population_file);
+  options.slog.dynamic = build_path(log_folder, cli.dynamic_file);
+  options.slog.layers = build_path(log_folder, cli.layers_file);
+  options.slog.population = build_path(log_folder, cli.population_file);
 
-  const auto discover([&](fs::path &path,
+  const auto discover([&](search_log::sink &log_sink,
                           std::string_view marker)
                       -> std::expected<void, std::string>
   {
-    if (!path.empty())
+    if (!log_sink.empty())
       return {};
 
     const auto result(discover_log_file(log_folder, basename, marker));
@@ -171,24 +170,28 @@ std::expected<monitor::options, std::string> finish_monitor(
         "Too many log files in folder; please choose one (e.g. `wopr monitor "
         + result.error().string() + "`).");
 
-    path = *result;
+    log_sink = *result;
     return {};
   });
 
-  for (const auto &[path, marker] : {
-         std::pair{&options.slog.dynamic_file_path,
-                   search_log::default_dynamic_file},
-         std::pair{&options.slog.layers_file_path,
-                   search_log::default_layers_file},
-         std::pair{&options.slog.population_file_path,
+  for (const auto &[log_sink, marker] : {
+         std::pair{&options.slog.dynamic, search_log::default_dynamic_file},
+         std::pair{&options.slog.layers, search_log::default_layers_file},
+         std::pair{&options.slog.population,
                    search_log::default_population_file}})
-    if (const auto res(discover(*path, marker)); !res)
+    if (const auto res(discover(*log_sink, marker)); !res)
       return std::unexpected(res.error());
+
+  const auto path_of([](const search_log::sink &s)
+  {
+    const auto *p(s.path());
+    return p ? *p : fs::path{};
+  });
 
   const std::array log_paths =
   {
-    options.slog.dynamic_file_path, options.slog.layers_file_path,
-    options.slog.population_file_path
+    path_of(options.slog.dynamic), path_of(options.slog.layers),
+    path_of(options.slog.population)
   };
 
   if (std::ranges::all_of(log_paths, &fs::path::empty))
@@ -199,9 +202,9 @@ std::expected<monitor::options, std::string> finish_monitor(
       return std::unexpected(
         "A configured log file (" + path.string() + ") is not available.");
 
-  std::cout << "Dynamic file path: " << options.slog.dynamic_file_path
-            << "\nLayers file path: " << options.slog.layers_file_path
-            << "\nPopulation file path: " << options.slog.population_file_path
+  std::cout << "Dynamic file path: " << log_paths[0]
+            << "\nLayers file path: " << log_paths[1]
+            << "\nPopulation file path: " << log_paths[2]
             << '\n';
 
   if (cli.window)

@@ -492,14 +492,14 @@ ultra::search_log make_search_log(const fs::path &dataset,
   ultra::search_log sl;
   const auto base_dir(dataset.parent_path());
 
-  sl.dynamic_file_path = build_path(
+  sl.dynamic = build_path(
     base_dir, ultra::dynamic_from_basename(dataset.string()));
-  sl.layers_file_path = build_path(
+  sl.layers = build_path(
     base_dir, ultra::layers_from_basename(dataset.string()));
-  sl.population_file_path = build_path(
+  sl.population = build_path(
     base_dir, ultra::population_from_basename(dataset.string()));
-  sl.summary_file_path = summary.empty() ? ultra::summary_from_basename(dataset)
-                                         : summary;
+  sl.summary = summary.empty() ? ultra::summary_from_basename(dataset)
+                               : summary;
 
   return sl;
 }

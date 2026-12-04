@@ -84,13 +84,13 @@ namespace
     obj.field("refresh_seconds", options.interval);
     obj.field("window", options.window);
     obj.field("has_dynamic",
-              !options.slog.dynamic_file_path.empty()
+              !options.slog.dynamic.empty()
               || !state.dynamic_runs.empty());
     obj.field("has_population",
-              !options.slog.population_file_path.empty()
+              !options.slog.population.empty()
               || !state.population_runs.empty());
     obj.field("has_layers",
-              !options.slog.layers_file_path.empty()
+              !options.slog.layers.empty()
               || !state.layers_runs.empty());
     obj.field("dynamic_runs", state.dynamic_runs);
     obj.field("population_runs", state.population_runs);

@@ -138,19 +138,27 @@ TEST_CASE("make_search_log constructs search log paths from dataset")
   SUBCASE("default summary path")
   {
     const auto sl(rs::make_search_log("data/test.csv"));
-    CHECK(sl.dynamic_file_path == "data/test.dynamic.txt");
-    CHECK(sl.layers_file_path == "data/test.layers.txt");
-    CHECK(sl.population_file_path == "data/test.population.txt");
-    CHECK(sl.summary_file_path == "data/test.summary.xml");
+    REQUIRE(sl.dynamic.path());
+    CHECK(*sl.dynamic.path() == "data/test.dynamic.txt");
+    REQUIRE(sl.layers.path());
+    CHECK(*sl.layers.path() == "data/test.layers.txt");
+    REQUIRE(sl.population.path());
+    CHECK(*sl.population.path() == "data/test.population.txt");
+    REQUIRE(sl.summary.path());
+    CHECK(*sl.summary.path() == "data/test.summary.xml");
   }
 
   SUBCASE("explicit summary path")
   {
     const auto sl(rs::make_search_log("data/test.csv", "out/custom.xml"));
-    CHECK(sl.dynamic_file_path == "data/test.dynamic.txt");
-    CHECK(sl.layers_file_path == "data/test.layers.txt");
-    CHECK(sl.population_file_path == "data/test.population.txt");
-    CHECK(sl.summary_file_path == "out/custom.xml");
+    REQUIRE(sl.dynamic.path());
+    CHECK(*sl.dynamic.path() == "data/test.dynamic.txt");
+    REQUIRE(sl.layers.path());
+    CHECK(*sl.layers.path() == "data/test.layers.txt");
+    REQUIRE(sl.population.path());
+    CHECK(*sl.population.path() == "data/test.population.txt");
+    REQUIRE(sl.summary.path());
+    CHECK(*sl.summary.path() == "out/custom.xml");
   }
 }
 

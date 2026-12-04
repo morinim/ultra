@@ -156,6 +156,12 @@ template<typename DataClass>
   return read_any;
 }
 
+[[nodiscard]] fs::path path_or_empty(const ultra::search_log::sink &s)
+{
+  const auto *p(s.path());
+  return p ? *p : fs::path{};
+}
+
 [[nodiscard]] bool poll_log_streams(std::optional<read_log_file> &dynamic_log,
                                     std::optional<read_log_file> &population_log,
                                     std::optional<read_log_file> &layers_log,
@@ -163,11 +169,11 @@ template<typename DataClass>
                                     monitor_state &state)
 {
   const bool dyn(poll_log_stream<dynamic_data>(dynamic_log, state,
-                                               slog.dynamic_file_path));
-  const bool pop(poll_log_stream<population_line>(population_log, state,
-                                                  slog.population_file_path));
+                                               path_or_empty(slog.dynamic)));
+  const bool pop(poll_log_stream<population_line>(
+                   population_log, state, path_or_empty(slog.population)));
   const bool lay(poll_log_stream<layers_line>(layers_log, state,
-                                              slog.layers_file_path));
+                                              path_or_empty(slog.layers)));
 
   return dyn || pop || lay;
 }
@@ -183,9 +189,9 @@ bool monitor::start(options options)
   }
 
   monitor_state state;
-  auto dynamic_log(open_log_file(options.slog.dynamic_file_path));
-  auto population_log(open_log_file(options.slog.population_file_path));
-  auto layers_log(open_log_file(options.slog.layers_file_path));
+  auto dynamic_log(open_log_file(path_or_empty(options.slog.dynamic)));
+  auto population_log(open_log_file(path_or_empty(options.slog.population)));
+  auto layers_log(open_log_file(path_or_empty(options.slog.layers)));
 
   (void)poll_log_streams(dynamic_log, population_log, layers_log,
                          options.slog, state);

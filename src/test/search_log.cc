@@ -20,6 +20,7 @@
 #include "third_party/doctest/doctest.h"
 
 #include <array>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -106,9 +107,9 @@ TEST_CASE_FIXTURE(fixture1, "Saving snapshots")
   SUBCASE("Default - User specified logs")
   {
     search_log logger;
-    logger.dynamic_file_path = search_log::default_dynamic_file;
-    logger.layers_file_path = search_log::default_layers_file;
-    logger.population_file_path = search_log::default_population_file;
+    logger.dynamic = search_log::default_dynamic_file;
+    logger.layers = search_log::default_layers_file;
+    logger.population = search_log::default_population_file;
 
     const auto sum(evo.logger(logger).run<alps_es>());
 
@@ -123,9 +124,9 @@ TEST_CASE_FIXTURE(fixture1, "Saving snapshots")
   SUBCASE("Partial logs - Layers only")
   {
     search_log logger;
-    logger.dynamic_file_path.clear();
-    logger.layers_file_path = search_log::default_layers_file;
-    logger.population_file_path.clear();
+    logger.dynamic = {};
+    logger.layers = search_log::default_layers_file;
+    logger.population = {};
 
     const auto sum(evo.logger(logger).run<alps_es>());
 
@@ -135,6 +136,48 @@ TEST_CASE_FIXTURE(fixture1, "Saving snapshots")
     CHECK(!fs::exists(search_log::default_dynamic_file));
     CHECK(fs::exists(search_log::default_layers_file));
     CHECK(!fs::is_empty(search_log::default_layers_file));
+    CHECK(!fs::exists(search_log::default_population_file));
+  }
+
+  SUBCASE("Stream sinks")
+  {
+    std::ostringstream dyn, lay, pop;
+
+    search_log logger;
+    logger.dynamic = dyn;
+    logger.layers = lay;
+    logger.population = pop;
+
+    const auto sum(evo.logger(logger).run<alps_es>());
+
+    CHECK(!sum.best().empty());
+    CHECK(!dyn.str().empty());
+    CHECK(!lay.str().empty());
+    CHECK(!pop.str().empty());
+
+    CHECK(!fs::exists(search_log::default_dynamic_file));
+    CHECK(!fs::exists(search_log::default_layers_file));
+    CHECK(!fs::exists(search_log::default_population_file));
+  }
+
+  SUBCASE("String buffer sinks")
+  {
+    std::string dyn, lay, pop;
+
+    search_log logger;
+    logger.dynamic = &dyn;
+    logger.layers = &lay;
+    logger.population = &pop;
+
+    const auto sum(evo.logger(logger).run<alps_es>());
+
+    CHECK(!sum.best().empty());
+    CHECK(!dyn.empty());
+    CHECK(!lay.empty());
+    CHECK(!pop.empty());
+
+    CHECK(!fs::exists(search_log::default_dynamic_file));
+    CHECK(!fs::exists(search_log::default_layers_file));
     CHECK(!fs::exists(search_log::default_population_file));
   }
 
@@ -160,7 +203,7 @@ TEST_CASE_FIXTURE(fixture1, "Saving summary")
   } guard{fn};
 
   search_log logger;
-  logger.summary_file_path = search_log::default_summary_file;
+  logger.summary = search_log::default_summary_file;
 
   bool classification(false);
   SUBCASE("Regression") {}
@@ -243,6 +286,114 @@ TEST_CASE_FIXTURE(fixture1, "Saving summary")
     run = run->NextSiblingElement("run");
   }
   CHECK_FALSE(run);
+}
+
+TEST_CASE("Sink states and validation")
+{
+  using namespace ultra;
+
+  SUBCASE("Empty and null targets")
+  {
+    const search_log::sink s_default;
+    const search_log::sink s_null(nullptr);
+    const search_log::sink s_empty_str("");
+    std::string *null_buf(nullptr);
+    const search_log::sink s_null_buf(null_buf);
+
+    CHECK(s_default.empty());
+    CHECK(s_null.empty());
+    CHECK(s_empty_str.empty());
+    CHECK(s_null_buf.empty());
+    CHECK(s_default.path() == nullptr);
+  }
+
+  SUBCASE("File, stream and string buffer targets")
+  {
+    const search_log::sink s_file("out.txt");
+    CHECK(!s_file.empty());
+    REQUIRE(s_file.path());
+    CHECK(*s_file.path() == "out.txt");
+    CHECK(s_file.is_valid("file"));
+
+    const search_log::sink s_dir("out/");
+    CHECK(!s_dir.empty());
+    CHECK(!s_dir.is_valid("dir"));
+
+    std::ostringstream oss;
+    const search_log::sink s_stream(oss);
+    CHECK(!s_stream.empty());
+    CHECK(s_stream.path() == nullptr);
+    CHECK(s_stream.is_valid("stream"));
+
+    oss.setstate(std::ios::badbit);
+    CHECK(!s_stream.is_valid("stream"));
+
+    std::string buf;
+    const search_log::sink s_buf(&buf);
+    CHECK(!s_buf.empty());
+    CHECK(s_buf.path() == nullptr);
+    CHECK(s_buf.is_valid("buf"));
+  }
+}
+
+TEST_CASE_FIXTURE(fixture1, "Saving summary to stream and string buffer")
+{
+  using namespace ultra;
+
+  random::engine().seed(1973);
+  const gp::individual best_ind(prob);
+
+  search_stats<gp::individual, double> stats;
+  model_measurements<double> mm;
+  mm.fitness = -2.0;
+  stats.update(best_ind, mm, 1000ms);
+
+  const model_measurements<double> threshold;
+
+  SUBCASE("Stream sink")
+  {
+    std::ostringstream out;
+    search_log logger;
+    logger.summary = out;
+
+    logger.save_summary(stats, threshold);
+
+    CHECK(!fs::exists(search_log::default_summary_file));
+    CHECK(ultra::crc32::verify_xml_signature(out.str()));
+
+    tinyxml2::XMLDocument doc;
+    REQUIRE(doc.Parse(out.str().c_str()) == tinyxml2::XML_SUCCESS);
+    const auto *runs_el(doc.FirstChildElement("ultra")
+                        ->FirstChildElement("summary")
+                        ->FirstChildElement("runs"));
+    REQUIRE(runs_el);
+    CHECK(runs_el->UnsignedText() == 1);
+  }
+
+  SUBCASE("String buffer sink replaces previous summary")
+  {
+    std::string out;
+    search_log logger;
+    logger.summary = &out;
+
+    logger.save_summary(stats, threshold);
+    CHECK(ultra::crc32::verify_xml_signature(out));
+
+    mm.fitness = -1.0;
+    stats.update(best_ind, mm, 500ms);
+    logger.save_summary(stats, threshold);
+
+    CHECK(!fs::exists(search_log::default_summary_file));
+    CHECK(ultra::crc32::verify_xml_signature(out));
+
+    tinyxml2::XMLDocument doc;
+    REQUIRE(doc.Parse(out.c_str()) == tinyxml2::XML_SUCCESS);
+    const auto *runs_el(doc.FirstChildElement("ultra")
+                        ->FirstChildElement("summary")
+                        ->FirstChildElement("runs"));
+    REQUIRE(runs_el);
+    CHECK(runs_el->UnsignedText() == 2);
+  }
 }
 
 }  // TEST_SUITE
