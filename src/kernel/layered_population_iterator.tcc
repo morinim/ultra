@@ -27,16 +27,14 @@ class layered_population<I>::base_iterator
 public:
   using iterator_category = std::forward_iterator_tag;
   using value_type = I;
-  using pointer = value_type *;
-  using const_pointer = const value_type *;
-  using reference = value_type &;
-  using const_reference = const value_type &;
+  using pointer = std::conditional_t<is_const,
+                                     const value_type *, value_type *>;
+  using reference = std::conditional_t<is_const,
+                                       const value_type &, value_type &>;
   using difference_type = std::ptrdiff_t;
-
-  using ptr = std::conditional_t<is_const, const_pointer, pointer>;
-  using ref = std::conditional_t<is_const, const_reference, reference>;
   using pop = std::conditional_t<is_const,
-                                 const layered_population, layered_population>;
+                                 const layered_population,
+                                 layered_population>;
   using itr = std::conditional_t<is_const,
                                  typename pop::layer_const_iter,
                                  typename pop::layer_iter>;
@@ -119,7 +117,7 @@ public:
   }
 
   /// \return reference to the current individual
-  [[nodiscard]] ref operator*() const noexcept
+  [[nodiscard]] reference operator*() const noexcept
   {
     Expects(layer_ != end_);
     Expects(pos_.individual_coord < layer_->size());
@@ -127,7 +125,7 @@ public:
   }
 
   /// \return pointer to the current individual
-  [[nodiscard]] ptr operator->() const noexcept
+  [[nodiscard]] pointer operator->() const noexcept
   {
     return &operator*();
   }

@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <list>
-#include <numeric>
 #include <ranges>
 
 namespace ultra

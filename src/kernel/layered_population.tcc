@@ -246,7 +246,7 @@ void layered_population<I>::add_layer()
   const auto nl(layers());
 #endif
 
-  layers_.emplace(layers_.begin(), problem());
+  layers_.emplace_front(problem());
 
 #if !defined(NDEBUG)
   Ensures(layers() == nl + 1);
@@ -337,7 +337,7 @@ typename layered_population<I>::iterator layered_population<I>::end()
 template<Individual I>
 void layered_population<I>::inc_age()
 {
-  std::ranges::for_each(layers_, [](auto &l) { l.inc_age(); });
+  std::ranges::for_each(layers_, &layer_t::inc_age);
 }
 
 namespace random
@@ -405,9 +405,7 @@ bool layered_population<I>::load(std::istream &in)
 template<Individual I>
 bool layered_population<I>::save(std::ostream &out) const
 {
-  const auto n(layers());
-
-  out << n << '\n';
+  out << layers() << '\n';
 
   for (const auto &l : layers_)
     if (!l.save(out))
@@ -422,17 +420,13 @@ bool layered_population<I>::save(std::ostream &out) const
 template<Individual I>
 bool layered_population<I>::is_valid() const
 {
-  for (const auto &l : layers_)
-    if (!l.is_valid())
-      return false;
-
   if (!prob_)
   {
     ultraERROR("Undefined `problem`");
     return false;
   }
 
-  return true;
+  return std::ranges::all_of(layers_, &layer_t::is_valid);
 }
 
 #endif  // include guard
