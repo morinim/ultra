@@ -56,22 +56,14 @@ template<LayeredPopulation P>
 ///
 /// Creates a random population.
 ///
-/// \param[in] p              current problem
-/// \param[in] init_subgroups builds `p.params.population.init_subgroups`
-///                           layers
+/// \param[in] p current problem
 ///
 template<Individual I>
-layered_population<I>::layered_population(const ultra::problem &p,
-                                          bool init_subgroups)
-  : prob_(&p)
+layered_population<I>::layered_population(const ultra::problem &p) : prob_(&p)
 {
-  if (init_subgroups)
-  {
-    for (std::size_t l(0); l < p.params.population.init_subgroups; ++l)
-      layers_.emplace_back(p);
-
-    assert(layers() == p.params.population.init_subgroups);
-  }
+  for (std::size_t l(0); l < p.params.population.init_subgroups; ++l)
+    layers_.emplace_back(p);
+  assert(layers() == p.params.population.init_subgroups);
 
   Ensures(is_valid());
 }
@@ -394,17 +386,15 @@ bool layered_population<I>::load(std::istream &in)
   if (!(in >> n_layers))
     return false;
 
-  layered_population<I> lp(problem(), false);
-
+  decltype(layers_) tmp_layers;
   for (std::size_t l(0); l < n_layers; ++l)
-  {
-    if (layer_t tmp; tmp.load(in, prob_->sset))
-      lp.layers_.push_back(std::move(tmp));
+    if (layer_t tmp; tmp.load(in, problem().sset))
+      tmp_layers.push_back(std::move(tmp));
     else
       return false;
-  }
 
-  *this = std::move(lp);
+  layers_ = std::move(tmp_layers);
+  Ensures(is_valid());
   return true;
 }
 

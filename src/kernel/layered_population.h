@@ -56,7 +56,7 @@ public:
   };
 
   // ---- Constructors ----
-  explicit layered_population(const ultra::problem &, bool = true);
+  explicit layered_population(const ultra::problem &);
 
   // ---- Layer-related / accessors ----
   [[nodiscard]] const layer_t &front() const;
