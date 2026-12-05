@@ -47,6 +47,10 @@ GTAGS
 doc/ultra.wiki/
 doc/doxygen/html/
 
+# Python
+__pycache__/
+*.py[cod]
+
 # Personal files
 /.dir-locals.el
 .dir-locals-2.el
