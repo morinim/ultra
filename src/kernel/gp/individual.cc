@@ -549,44 +549,38 @@ using relocation_result_t = std::expected<relocation_result, relocation_error>;
 class crossover_engine
 {
 public:
-  [[nodiscard]] individual operator()(const problem &,
-                                      const individual &lhs,
-                                      const individual &rhs) const;
+  crossover_engine(const individual &, individual);
+
+  individual run() &&;
 
 private:
-  struct context
-  {
-    const individual &from;
-    individual to;
-  };
+  void copy_range(std::size_t, std::size_t);
 
-  void copy_gene(context &, const locus &) const;
-  void copy_range(context &, std::size_t, std::size_t) const;
+  void finalise();
 
-  void finalise(context &) const;
-  void run(context &) const;
+  void one_point();
+  void dependency();
+  void two_points();
+  void tree();
+  void uniform();
 
-  void one_point(context &) const;
-  void dependency(context &) const;
-  void two_points(context &) const;
-  void tree(context &) const;
-  void uniform(context &) const;
+  const individual &from_;
+  individual to_;
 };
 
-/// Copies a single locus from the donor into the recipient.
-void crossover_engine::copy_gene(context &ctx, const locus &l) const
+crossover_engine::crossover_engine(const individual &from, individual to)
+  : from_(from), to_(std::move(to))
 {
-  ctx.to.genome_(l) = ctx.from[l];
 }
 
 /// Copies the half-open range `[first, last_exclusive)` from the donor into
 /// the corresponding loci of the recipient.
-void crossover_engine::copy_range(context &ctx, std::size_t first,
-                                  std::size_t last_exclusive) const
+void crossover_engine::copy_range(std::size_t first,
+                                  std::size_t last_exclusive)
 {
-  std::copy(std::next(ctx.from.begin(), first),
-            std::next(ctx.from.begin(), last_exclusive),
-            std::next(ctx.to.genome_.begin(), first));
+  std::copy(std::next(from_.begin(), first),
+            std::next(from_.begin(), last_exclusive),
+            std::next(to_.genome_.begin(), first));
 }
 
 /// One-point crossover.
@@ -594,13 +588,13 @@ void crossover_engine::copy_range(context &ctx, std::size_t first,
 /// The offspring is initialised as a copy of one parent. A crossover point is
 /// then selected, and all loci in the suffix `[cut, end)` are copied from the
 /// donor parent.
-void crossover_engine::one_point(context &ctx) const
+void crossover_engine::one_point()
 {
-  const auto genes(std::ranges::distance(ctx.from));
+  const auto genes(std::ranges::distance(from_));
   Expects(genes > 1);
 
   const auto cut(random::sup(genes - 1));
-  copy_range(ctx, cut, genes);
+  copy_range(cut, genes);
 }
 
 /// Two-points crossover.
@@ -608,14 +602,14 @@ void crossover_engine::one_point(context &ctx) const
 /// The offspring is initialised as a copy of one parent. Two crossover points
 /// are selected, and the half-open interval `[cut1, cut2)` is copied from the
 /// donor parent.
-void crossover_engine::two_points(context &ctx) const
+void crossover_engine::two_points()
 {
-  const auto genes(std::ranges::distance(ctx.from));
+  const auto genes(std::ranges::distance(from_));
   Expects(genes > 1);
 
   const auto cut1(random::sup(genes - 1));
   const auto cut2(random::between(cut1 + 1, genes));
-  copy_range(ctx, cut1, cut2);
+  copy_range(cut1, cut2);
 }
 
 /// Uniform crossover.
@@ -632,9 +626,9 @@ void crossover_engine::two_points(context &ctx) const
 /// fact that all the chromosomes in the population are of the same structure
 /// and the same length. GP uniform crossover begins with the observation that
 /// many parse trees are at least partially structurally similar.
-void crossover_engine::uniform(context &ctx) const
+void crossover_engine::uniform()
 {
-  std::ranges::transform(ctx.from, ctx.to.genome_, ctx.to.genome_.begin(),
+  std::ranges::transform(from_, to_.genome_, to_.genome_.begin(),
                          [](const auto &g1, const auto &g2)
                          { return random::boolean() ? g1 : g2; });
 }
@@ -643,9 +637,9 @@ void crossover_engine::uniform(context &ctx) const
 ///
 /// Genes preferentially inherit from the parent that supplied most of their
 /// dependencies. Ties are resolved randomly.
-void crossover_engine::dependency(context &ctx) const
+void crossover_engine::dependency()
 {
-  matrix<std::int8_t> origin(ctx.to.size(), ctx.to.categories(), 0);
+  matrix<std::int8_t> origin(to_.size(), to_.categories(), 0);
 
   const auto dependency_score([&](const gene &g)
   {
@@ -659,7 +653,7 @@ void crossover_engine::dependency(context &ctx) const
   });
 
   for (auto &&[recipient_gene, donor_gene, parent] :
-         std::views::zip(ctx.to.genome_, ctx.from, origin))
+         std::views::zip(to_.genome_, from_, origin))
   {
     const auto score(dependency_score(recipient_gene)
                      + dependency_score(donor_gene));
@@ -673,81 +667,68 @@ void crossover_engine::dependency(context &ctx) const
   }
 }
 
+
 /// Tree crossover.
 ///
 /// A random active locus is selected in the donor, and the dependency-closed
 /// subtree rooted at that locus is copied into the offspring at the same loci.
 /// This is typically less disruptive than segment-based crossover because an
 /// entire functional subexpression is preserved.
-void crossover_engine::tree(context &ctx) const
+void crossover_engine::tree()
 {
-  auto crossover_ = [&, engine = this](this auto &self, const locus &l) -> void
+  auto crossover_ = [&](this auto &self, const locus &l) -> void
   {
-    engine->copy_gene(ctx, l);
+    to_.genome_(l) = from_[l];
 
-    for (const auto &al : ctx.from[l].args)
+    for (const auto &al : from_[l].args)
       if (std::holds_alternative<D_ADDRESS>(al))
-        self(ctx.from[l].locus_of_argument(al));
+        self(from_[l].locus_of_argument(al));
   };
 
-  crossover_(random_locus(ctx.from));
+  crossover_(random_locus(from_));
 }
 
-/// Dispatches to the crossover operator selected by the donor parent.
-void crossover_engine::run(context &ctx) const
+/// Dispatches to the crossover operator selected by the donor parent and
+/// finalises the offspring.
+individual crossover_engine::run() &&
 {
-  switch (ctx.from.active_crossover_type_)
+  switch (from_.active_crossover_type_)
   {
   case individual::crossover_t::one_point:
-    one_point(ctx);
+    one_point();
     break;
 
   case individual::crossover_t::dependency:
-    dependency(ctx);
+    dependency();
     break;
 
   case individual::crossover_t::two_points:
-    two_points(ctx);
+    two_points();
     break;
 
   case individual::crossover_t::uniform:
-    uniform(ctx);
+    uniform();
     break;
 
   default:
-    tree(ctx);
+    tree();
   }
+
+  finalise();
+
+  Ensures(to_.is_valid());
+  return std::move(to_);
 }
 
 /// Restores offspring metadata after recombination.
 ///
 /// In particular, this propagates the donor's active crossover type, updates
 /// age information, and recomputes the structural signature.
-void crossover_engine::finalise(context &ctx) const
+void crossover_engine::finalise()
 {
-  ctx.to.active_crossover_type_ = ctx.from.active_crossover_type_;
-  ctx.to.set_if_older_age(ctx.from.age());
-  ctx.to.signature_ = ctx.to.hash();
-}
-
-individual crossover_engine::operator()(const problem &,
-                                        const individual &lhs,
-                                        const individual &rhs) const
-{
-  Expects(lhs.size() == rhs.size());
-  Expects(std::ranges::distance(lhs) == std::ranges::distance(rhs));
-
-  const bool b(random::boolean());
-  const auto &from(b ? rhs : lhs);
-  auto to(b ? lhs : rhs);
-
-  context ctx{from, std::move(to)};
-
-  run(ctx);
-  finalise(ctx);
-
-  Ensures(ctx.to.is_valid());
-  return std::move(ctx.to);
+  to_.active_crossover_type_ = from_.active_crossover_type_;
+  to_.set_if_older_age(from_.age());
+  to_.signature_ = to_.hash();
 }
 
 }  // namespace internal
@@ -786,10 +767,14 @@ individual crossover_engine::operator()(const problem &,
 ///
 /// \relates gp::individual
 ///
-individual crossover(const problem &p,
+individual crossover(const problem &,
                      const individual &lhs, const individual &rhs)
 {
-  return internal::crossover_engine{}(p, lhs, rhs);
+  Expects(from_.size() == to_.size());
+  Expects(std::ranges::distance(from_) == std::ranges::distance(to_));
+
+  return random::boolean() ? internal::crossover_engine(rhs, lhs).run()
+                           : internal::crossover_engine(lhs, rhs).run();
 }
 
 ///
