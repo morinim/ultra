@@ -25,19 +25,22 @@ template<bool is_const>
 class layered_population<I>::base_iterator
 {
 public:
-  using iterator_category = std::forward_iterator_tag;
+  /// Iterator concept for ranges.
+  using iterator_concept = std::forward_iterator_tag;
+  /// Iterator category for legacy algorithms.
+  using iterator_category = iterator_concept;
+
   using value_type = I;
-  using pointer = std::conditional_t<is_const,
-                                     const value_type *, value_type *>;
-  using reference = std::conditional_t<is_const,
-                                       const value_type &, value_type &>;
   using difference_type = std::ptrdiff_t;
-  using pop = std::conditional_t<is_const,
-                                 const layered_population,
-                                 layered_population>;
-  using itr = std::conditional_t<is_const,
-                                 typename pop::layer_const_iter,
-                                 typename pop::layer_iter>;
+  using pointer =
+    std::conditional_t<is_const, const value_type *, value_type *>;
+  using reference =
+    std::conditional_t<is_const, const value_type &, value_type &>;
+  using pop =
+    std::conditional_t<is_const, const layered_population, layered_population>;
+  using itr =
+    std::conditional_t<is_const,
+                       typename pop::layer_const_iter, typename pop::layer_iter>;
 
   // A requirement for `std::input_iterator` is that it must be
   // default-initializable.

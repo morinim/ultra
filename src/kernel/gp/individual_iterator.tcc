@@ -38,18 +38,16 @@ public:
   /// Iterator concept for ranges.
   using iterator_concept = std::input_iterator_tag;
   /// Iterator category for legacy algorithms.
-  using iterator_category = std::input_iterator_tag;
+  using iterator_category = iterator_concept;
 
-  using difference_type = std::ptrdiff_t;
   using value_type = gene;
-  using pointer = value_type *;
-  using const_pointer = const value_type *;
-  using reference = value_type &;
-  using const_reference = const value_type &;
-
-  using ptr= std::conditional_t<is_const, const_pointer, pointer>;
-  using ref= std::conditional_t<is_const, const_reference, reference>;
-  using ind= std::conditional_t<is_const, const gp::individual, gp::individual>;
+  using difference_type = std::ptrdiff_t;
+  using pointer =
+    std::conditional_t<is_const, const value_type *, value_type *>;
+  using reference =
+    std::conditional_t<is_const, const value_type &, value_type &>;
+  using ind =
+    std::conditional_t<is_const, const gp::individual, gp::individual>;
 
   /// Constructs an iterator starting from the output locus.
   ///
@@ -108,7 +106,7 @@ public:
   /// Dereferences the iterator.
   ///
   /// \return reference to the current active gene
-  [[nodiscard]] ref &operator*() const
+  [[nodiscard]] reference operator*() const
   {
     return ind_->genome_(locus());
   }
@@ -116,7 +114,7 @@ public:
   /// Member access to the current gene.
   ///
   /// \return pointer to the current locus of the individual
-  [[nodiscard]] ptr operator->() const
+  [[nodiscard]] pointer operator->() const
   {
     return &operator*();
   }

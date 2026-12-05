@@ -31,18 +31,24 @@
 ///
 /// \remark The underlying individual must outlive the view.
 ///
-class exon_view : public std::ranges::view_interface<exon_view>
+template<bool is_const>
+class basic_exon_view
+  : public std::ranges::view_interface<basic_exon_view<is_const>>
 {
 public:
-  /// Iterator type iterating over mutable active genes.
-  using iterator = internal::basic_exon_iterator<false>;
+  using individual_type =
+    std::conditional_t<is_const, const gp::individual, gp::individual>;
+
+  /// Iterator over active genes, with read-only access if `is_const` is true.
+  using iterator = internal::basic_exon_iterator<is_const>;
 
   /// Sentinel marking the end of the exon traversal.
   using sentinel = std::default_sentinel_t;
 
   /// Constructs a view over the active genes of an individual.
   /// \param[in] ind The individual whose exons will be iterated.
-  explicit exon_view(gp::individual &ind) noexcept : ind_(std::addressof(ind))
+  explicit basic_exon_view(individual_type &ind) noexcept
+    : ind_(std::addressof(ind))
   {}
 
   /// \return an input iterator positioned at the first exon
@@ -52,32 +58,11 @@ public:
   [[nodiscard]] sentinel end() const noexcept { return {}; }
 
 private:
-  gp::individual *ind_;
-};  // class exon_view
+  individual_type *ind_;
+};  // class basic_exon_view
 
-///
-/// A const view over the active genes (exons) of an individual.
-///
-/// This is the const-qualified counterpart of \ref exon_view.
-/// The view provides read-only access to active genes.
-///
-class const_exon_view : public std::ranges::view_interface<const_exon_view>
-{
-public:
-  using iterator = internal::basic_exon_iterator<true>;
-  using sentinel = std::default_sentinel_t;
-
-  explicit const_exon_view(const gp::individual &ind) noexcept
-    : ind_(std::addressof(ind))
-  {}
-
-  [[nodiscard]] iterator begin() const { return iterator(*ind_); }
-  [[nodiscard]] sentinel end() const noexcept { return {}; }
-
-private:
-  const gp::individual *ind_;
-};  // class const_exon_view
-
+using exon_view = basic_exon_view<false>;
+using const_exon_view = basic_exon_view<true>;
 
 // Just to document the contract for future maintainers.
 static_assert(std::ranges::input_range<const_exon_view>);
