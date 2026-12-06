@@ -19,6 +19,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "third_party/doctest/doctest.h"
 
+#include <array>
+#include <bit>
 #include <expected>
 #include <format>
 #include <future>
@@ -329,6 +331,57 @@ TEST_CASE_FIXTURE(fixture1, "Signature")
       for (std::size_t i = 1; i < futures.size(); ++i)
         CHECK(futures[i].get() == ref);
     }
+  }
+}
+
+TEST_CASE_FIXTURE(fixture3, "Signature argument encoding")
+{
+  using namespace ultra;
+
+  SUBCASE("Argument type tags")
+  {
+    const gp::individual first({{f_add, {D_VOID{}, 1.0}}});
+    const gp::individual second({{f_add, {1.0, D_VOID{}}}});
+
+    CHECK(first.signature() != second.signature());
+  }
+
+  SUBCASE("String length prefix")
+  {
+    // Without lengths, moving the tag byte between strings leaves the same
+    // byte stream even when the argument tags are present.
+    const D_STRING marker(1, static_cast<char>(d_string));
+    const D_STRING same("same");
+    const D_STRING empty;
+    const gp::individual first({{s_ife, {same, same, empty, marker}},
+                                {f_len, {0_addr}}});
+    const gp::individual second({{s_ife, {same, same, marker, empty}},
+                                 {f_len, {0_addr}}});
+
+    CHECK(first.signature() != second.signature());
+  }
+
+  SUBCASE("Vector length prefix")
+  {
+    struct first_length final : function
+    {
+      first_length() : function("FIRST_LENGTH", 2) {}
+
+      [[nodiscard]] value_t eval(const params &pars) const override
+      {
+        return static_cast<D_INT>(std::get<D_IVECTOR>(pars[0]).size());
+      }
+    } length;
+
+    // Repeating the vector tag in every byte makes the payload independent
+    // of byte order and ambiguous without the length prefix.
+    std::array<unsigned char, sizeof(D_INT)> bytes;
+    bytes.fill(static_cast<unsigned char>(d_ivector));
+    const D_IVECTOR marker{std::bit_cast<D_INT>(bytes)};
+    const gp::individual first({{&length, {D_IVECTOR{}, marker}}});
+    const gp::individual second({{&length, {marker, D_IVECTOR{}}}});
+
+    CHECK(first.signature() != second.signature());
   }
 }
 

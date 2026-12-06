@@ -202,37 +202,26 @@ const_exon_view individual::cexons() const
 ///
 void individual::pack(const locus &l, hash_sink &sink) const
 {
-  const auto pack_span([&](const auto bytes)
-  {
-    sink.write(bytes);
-  });
-
-  const auto pack_value([&](const auto &v)
-  {
-    pack_span(bytes_view(v));
-  });
-
-  const auto pack_opcode([&](symbol::opcode_t opcode)
-  {
-    Expects(std::in_range<std::uint16_t>(opcode));
-
-    // Although 16 bit are enough to contain opcodes and parameters, they are
-    // usually stored in unsigned variables (i.e. 32 or 64 bit) for performance
-    // reasons.
-    // Anyway before hashing opcodes/parameters we convert them to 16 bit types
-    // to avoid hashing more than necessary.
-    // This also distinguish between an opcode and an integer value (the former
-    // is treated as a 16bit number the latter as something bigger).
-    const auto opcode16(static_cast<std::uint16_t>(opcode));
-    pack_value(opcode16);
-  });
-
   const gene &g(genome_(l));
-  pack_opcode(g.func->opcode());
+
+  // Although 16 bit are enough to contain opcodes and parameters, they are
+  // usually stored in unsigned variables (i.e. 32 or 64 bit) for performance
+  // reasons.
+  // Anyway before hashing opcodes/parameters we convert them to 16 bit types to
+  // avoid hashing more than necessary.
+  // This also distinguish between an opcode and an integer value (the former
+  // is treated as a 16bit number the latter as something bigger).
+  Expects(std::in_range<std::uint16_t>(g.func->opcode()));
+  const auto opcode16(static_cast<std::uint16_t>(g.func->opcode()));
+  sink.write(bytes_view(opcode16));
 
   for (std::size_t i(0); i < g.args.size(); ++i)
   {
-    const auto &a(g.args[i]);
+    const auto &arg(g.args[i]);
+
+    // Prefix each argument with its variant tag so different argument types
+    // cannot produce the same byte stream.
+    sink.write(bytes_view(static_cast<std::uint8_t>(arg.index())));
 
     std::visit([&](const auto &v)
     {
@@ -240,21 +229,25 @@ void individual::pack(const locus &l, hash_sink &sink) const
 
       if constexpr (std::same_as<T, D_ADDRESS>)
         pack(g.locus_of_argument(i), sink);
-      else if constexpr (std::same_as<T, D_INT> || std::same_as<T, D_DOUBLE>
-                         || std::same_as<T, D_STRING>)
-        pack_value(v);
+      else if constexpr (std::same_as<T, D_INT> || std::same_as<T, D_DOUBLE>)
+        sink.write(bytes_view(v));
+      else if constexpr (std::same_as<T, D_STRING>)
+      {
+        sink.write(bytes_view(static_cast<std::uint32_t>(v.size())));
+        sink.write(bytes_view(v));
+      }
+      else if constexpr (std::same_as<T, D_IVECTOR>)
+      {
+        sink.write(bytes_view(static_cast<std::uint32_t>(v.size())));
+        for (const auto &elem : v)
+          sink.write(bytes_view(elem));
+      }
       else if constexpr (std::same_as<T, const D_NULLARY *>
                          || std::same_as<T, const D_VARIABLE *>)
-        pack_opcode(v->opcode());
-      else if constexpr (std::same_as<T, D_IVECTOR>)
-        for (const auto &elem : v)
-          pack_value(elem);
-      else if constexpr (std::same_as<T, D_VOID>)
-        /* nothing */;
+        sink.write(bytes_view(v->opcode()));
       else
-        static_assert(
-          false, "Non-exhaustive visitor inside `gp::individual::pack`");
-    }, a);
+        static_assert(std::same_as<T, D_VOID>);
+    }, arg);
   }
 }
 
@@ -266,7 +259,7 @@ void individual::pack(const locus &l, hash_sink &sink) const
 ///
 hash_t individual::hash() const
 {
-  if (!size())
+  if (empty())
     return hash_t();
 
   // From an individual to a packed byte stream...
