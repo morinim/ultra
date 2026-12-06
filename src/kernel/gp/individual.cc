@@ -1190,7 +1190,7 @@ void print_arg(std::ostream &s, ultra::symbol::format fmt,
                const ultra::gp::individual &prg, const ultra::gene &g,
                std::size_t idx)
 {
-  const auto a(g.args[idx]);
+  const auto &a(g.args[idx]);
 
   switch (a.index())
   {
@@ -1323,9 +1323,12 @@ void print_language(std::ostream &s, ultra::symbol::format fmt,
           args.push_back(self(prg[g.locus_of_argument(i)], is_func_arg));
         }
 
-      auto out_pattern(pattern);
+      std::string_view out_pattern(pattern);
       if (strip_parens && is_enclosed(out_pattern))
-        out_pattern = out_pattern.substr(1, out_pattern.length() - 2);
+      {
+        out_pattern.remove_prefix(1);
+        out_pattern.remove_suffix(1);
+      }
 
       return format_call(out_pattern, args);
     });
@@ -1378,42 +1381,39 @@ void print_graphviz(std::ostream &s, const ultra::gp::individual &prg)
   const auto exr(prg.cexons());
   for (auto i(exr.begin()); i != exr.end(); ++i)
   {
-    s << 'g' << i.locus().index << '_' << i.locus().category << " [label="
+    const auto loc(i.locus());
+
+    s << 'g' << i.locus().index << '_' << loc.category << " [label="
       << std::quoted(i->func->name()) << ", shape=box];\n";
 
     for (unsigned j(0); j < i->func->arity(); ++j)
     {
-      s << 'g' << i.locus().index << '_' << i.locus().category << " -- ";
+      s << 'g' << loc.index << '_' << loc.category << " -- ";
 
-      const std::string arg_ord_attr(" [label="
-                                     + std::to_string(j)
-                                     + ", fontcolor=lightgray];\n");
+      const std::string arg_ord_attr(
+        " [label=" + std::to_string(j) + ", fontcolor=lightgray];\n");
 
-      const auto index(i->args[j].index());
-      switch (index)
+      if (const auto &arg(i->args[j]); arg.index() == ultra::d_address)
       {
-      case ultra::d_address:
-        s << 'g' << std::get<ultra::D_ADDRESS>(i->args[j]) << '_'
-          << i->func->param_category(j) << arg_ord_attr;
-        break;
-      default:
+        const auto target(i->locus_of_argument(j));
+        s << 'g' << target.index << '_' << target.category << arg_ord_attr;
+      }
+      else
       {
         const std::string arg_unique_id(
-          "a"
-          + std::to_string(i.locus().index) + "_"
-          + std::to_string(i.locus().category)  + "_"
-          + std::to_string(j));
+          "a" + std::to_string(loc.index) + "_"
+          + std::to_string(loc.category) + "_" + std::to_string(j));
 
-        s << arg_unique_id << arg_ord_attr
-          << arg_unique_id << " [label=";
+        s << arg_unique_id << arg_ord_attr << arg_unique_id << " [label=";
 
-        if (index == ultra::d_nullary) s << '"';
-        s << i->args[j];
-        if (index == ultra::d_nullary) s << '"';
+        const bool quote(arg.index() == ultra::d_nullary);
+        if (quote)
+          s << '"';
+        s << arg;
+        if (quote)
+          s << '"';
 
         s << "];\n";
-        break;
-      }
       }
     }
   }
@@ -1445,17 +1445,13 @@ void print_tree(std::ostream &s, const ultra::gp::individual &prg)
     indent += 2;
 
     for (std::size_t i(0); i < curr.args.size(); ++i)
-      switch (curr.args[i].index())
-      {
-      case ultra::d_address:
+      if (curr.args[i].index() == ultra::d_address)
         self(prg[curr.locus_of_argument(i)], indent);
-        break;
-
-      default:
+      else
+      {
         s << std::string(indent, ' ');
         print_arg(s, ultra::symbol::c_format, prg, curr, i);
         s << '\n';
-        break;
       }
   };
 
