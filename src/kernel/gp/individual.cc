@@ -499,23 +499,25 @@ using relocation_result_t = std::expected<relocation_result, relocation_error>;
   Expects(from.categories() <= to.cols());
 
   std::vector<locus> active_loci;
-  std::set<locus::index_t> active_indices;
-
   const auto exons(from.cexons());
   for (auto it(exons.begin()); it != exons.end(); ++it)
-  {
     active_loci.push_back(it.locus());
-    active_indices.insert(it.locus().index);
-  }
 
-  if (first_index + active_indices.size() > to.rows())
-    return std::unexpected(relocation_error::insufficient_rows);
-
-  std::vector<locus::index_t> new_index_of(from.size(), locus::npos().index);
+  constexpr auto unmapped(locus::npos().index);
+  std::vector<locus::index_t> new_index_of(from.size(), unmapped);
 
   auto dst_index(first_index);
-  for (const auto src_index : active_indices)
-    new_index_of[src_index] = dst_index++;
+  for (const auto &src_locus : active_loci | std::views::reverse)
+  {
+    auto &mapped_index(new_index_of[src_locus.index]);
+    if (mapped_index != unmapped)
+      continue;
+
+    if (dst_index >= to.rows())
+      return std::unexpected(relocation_error::insufficient_rows);
+
+    mapped_index = dst_index++;
+  }
 
   for (const auto &src_locus : active_loci)
   {
@@ -532,8 +534,7 @@ using relocation_result_t = std::expected<relocation_result, relocation_error>;
   }
 
   return relocation_result{
-    {new_index_of[from.start().index], from.start().category},
-    dst_index};
+    {new_index_of[from.start().index], from.start().category}, dst_index};
 }
 
 ///
@@ -771,8 +772,9 @@ void crossover_engine::finalise()
 individual crossover(const problem &,
                      const individual &lhs, const individual &rhs)
 {
-  Expects(from_.size() == to_.size());
-  Expects(std::ranges::distance(from_) == std::ranges::distance(to_));
+  Expects(lhs.size() == rhs.size());
+  Expects(std::ranges::distance(lhs) == std::ranges::distance(rhs));
+  Expects(lhs.categories() == rhs.categories());
 
   return random::boolean() ? internal::crossover_engine(rhs, lhs).run()
                            : internal::crossover_engine(lhs, rhs).run();
