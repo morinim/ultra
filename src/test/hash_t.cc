@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cstring>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -144,11 +145,11 @@ TEST_CASE("murmurhash3_sink")
     ultra::hash_sink sink(1234);
     sink.write(std::span<const byte>{});
     sink.write(std::span<const byte, 0>{});
-    sink.write(ultra::bytes_view(empty_str));
+    sink.write(std::as_bytes(std::span(empty_str)));
     sink.write(std::span<const byte>(data.data(), 5));
     sink.write(std::span<const byte>{});
     sink.write(std::span<const byte, 0>{});
-    sink.write(ultra::bytes_view(empty_str));
+    sink.write(std::as_bytes(std::span(empty_str)));
     sink.write(std::span<const byte>(data.data() + 5, data.size() - 5));
     sink.write(std::span<const byte>{});
 
@@ -180,7 +181,7 @@ TEST_CASE("murmurhash3_sink")
     append(ultra::bytes_view(i32));
     append(ultra::bytes_view(d_a));
     append(ultra::bytes_view(u16_b));
-    append(ultra::bytes_view(str));
+    append(std::as_bytes(std::span(str)));
 
     ultra::hash_sink sink(77);
     sink.write(ultra::bytes_view(d_a));
@@ -191,7 +192,7 @@ TEST_CASE("murmurhash3_sink")
     sink.write(ultra::bytes_view(i32));
     sink.write(ultra::bytes_view(d_a));
     sink.write(ultra::bytes_view(u16_b));
-    sink.write(ultra::bytes_view(str));
+    sink.write(std::as_bytes(std::span(str)));
 
     CHECK(sink.final() == ultra::hash::hash128(raw.data(), raw.size(), 77));
   }

@@ -19,6 +19,7 @@
 #include "utility/misc.h"
 
 #include <algorithm>
+#include <span>
 
 namespace ultra::hga
 {
@@ -271,11 +272,10 @@ std::vector<std::byte> individual::pack() const
       pack_value(std::get<D_INT>(v));
       break;
     case d_ivector:
-      for (const auto &elem : std::get<D_IVECTOR>(v))
-        pack_value(elem);
+      pack_span(std::as_bytes(std::span(std::get<D_IVECTOR>(v))));
       break;
     case d_string:
-      pack_value(std::get<D_STRING>(v));
+      pack_span(std::as_bytes(std::span(std::get<D_STRING>(v))));
       break;
     case d_void:
       break;

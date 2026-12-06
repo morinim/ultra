@@ -205,39 +205,26 @@ void individual::pack(const locus &l, hash_sink &sink) const
 {
   const gene &g(genome_(l));
 
-  // Although 16 bit are enough to contain opcodes and parameters, they are
-  // usually stored in unsigned variables (i.e. 32 or 64 bit) for performance
-  // reasons.
-  // Anyway before hashing opcodes/parameters we convert them to 16 bit types to
-  // avoid hashing more than necessary.
-  // This also distinguish between an opcode and an integer value (the former
-  // is treated as a 16bit number the latter as something bigger).
   Expects(std::in_range<std::uint16_t>(g.func->opcode()));
   const auto opcode16(static_cast<std::uint16_t>(g.func->opcode()));
   sink.write(bytes_view(opcode16));
 
-  for (std::size_t i(0); i < g.args.size(); ++i)
+  for (const auto &arg : g.args)
   {
-    const auto &arg(g.args[i]);
-
     // Prefix each argument with its variant tag so different argument types
     // cannot produce the same byte stream.
     sink.write(bytes_view(static_cast<std::uint8_t>(arg.index())));
 
     std::visit([&](const auto &v)
     {
-      using T = std::decay_t<decltype(v)>;
+      using T = std::remove_cvref_t<decltype(v)>;
 
       if constexpr (std::same_as<T, D_ADDRESS>)
-        pack(g.locus_of_argument(i), sink);
+        pack(g.locus_of_argument(arg), sink);
       else if constexpr (std::same_as<T, D_INT> || std::same_as<T, D_DOUBLE>)
         sink.write(bytes_view(v));
-      else if constexpr (std::same_as<T, D_STRING>)
-      {
-        sink.write(bytes_view(static_cast<std::uint32_t>(v.size())));
-        sink.write(bytes_view(v));
-      }
-      else if constexpr (std::same_as<T, D_IVECTOR>)
+      else if constexpr (std::same_as<T, D_STRING>
+                         || std::same_as<T, D_IVECTOR>)
       {
         sink.write(bytes_view(static_cast<std::uint32_t>(v.size())));
         sink.write(std::as_bytes(std::span(v)));

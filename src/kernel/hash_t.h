@@ -459,9 +459,6 @@ bytes_view(const T &t) noexcept
     reinterpret_cast<const std::byte *>(std::addressof(t)), sizeof(T)};
 }
 
-[[nodiscard]] std::span<const std::byte>
-bytes_view(const std::string &) noexcept;
-
 }  // namespace ultra
 
 #endif  // include guard
