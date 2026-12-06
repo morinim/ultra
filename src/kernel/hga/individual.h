@@ -49,7 +49,6 @@ public:
 
 private:
   // ---- Hashing ----
-  [[nodiscard]] std::vector<std::byte> pack() const;
   [[nodiscard]] hash_t hash() const final;
 
   // ---- Printing ----

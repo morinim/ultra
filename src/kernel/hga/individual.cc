@@ -242,58 +242,36 @@ individual crossover(const problem &prb,
 }
 
 ///
-/// Maps individuals to a byte stream.
-///
-/// \return a byte stream compacted version of the gene sequence
-///
-/// Useful for individual comparison / information retrieval.
-///
-std::vector<std::byte> individual::pack() const
-{
-  std::vector<std::byte> ret;
-
-  const auto pack_span([&ret](const std::span<const std::byte> data)
-  {
-    ret.insert(ret.end(), data.begin(), data.end());
-  });
-
-  const auto pack_value([&](const auto &data)
-  {
-    pack_span(bytes_view(data));
-  });
-
-  for (const auto &v : genome_)
-    switch (v.index())
-    {
-    case d_double:
-      pack_value(std::get<D_DOUBLE>(v));
-      break;
-    case d_int:
-      pack_value(std::get<D_INT>(v));
-      break;
-    case d_ivector:
-      pack_span(std::as_bytes(std::span(std::get<D_IVECTOR>(v))));
-      break;
-    case d_string:
-      pack_span(std::as_bytes(std::span(std::get<D_STRING>(v))));
-      break;
-    case d_void:
-      break;
-    }
-
-  return ret;
-}
-
-///
 /// Hashes the current individual.
 ///
 /// \return the hash value of the individual
 ///
 hash_t individual::hash() const
 {
-  const auto packed(pack());
-  return packed.size() ? ultra::hash::hash128(packed.data(), packed.size())
-                       : hash_t();
+  if (empty())
+    return hash_t();
+
+  hash_sink sink;
+  for (const auto &v : genome_)
+    switch (v.index())
+    {
+    case d_double:
+      sink.write(bytes_view(std::get<D_DOUBLE>(v)));
+      break;
+    case d_int:
+      sink.write(bytes_view(std::get<D_INT>(v)));
+      break;
+    case d_ivector:
+      sink.write(std::as_bytes(std::span(std::get<D_IVECTOR>(v))));
+      break;
+    case d_string:
+      sink.write(std::as_bytes(std::span(std::get<D_STRING>(v))));
+      break;
+    case d_void:
+      break;
+    }
+
+  return sink.final();
 }
 
 void individual::print_impl(std::ostream &s, out::print_format_t format) const

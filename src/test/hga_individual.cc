@@ -338,6 +338,20 @@ TEST_CASE_FIXTURE(fixture6, "Signature")
   CHECK(i1.signature() != i2.signature());
 }
 
+TEST_CASE("Signature of an empty payload")
+{
+  using namespace ultra;
+
+  const hga::individual empty;
+  CHECK(empty.is_valid());
+  CHECK(empty.signature().empty());
+
+  hga::individual ind;
+  ind = {D_IVECTOR{}, D_STRING{}, D_VOID{}};
+  CHECK(ind.is_valid());
+  CHECK(ind.signature() == hash::hash128(nullptr, 0));
+}
+
 TEST_CASE("std::format integration")
 {
   using namespace ultra;
