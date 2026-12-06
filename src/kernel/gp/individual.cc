@@ -115,12 +115,7 @@ individual::individual(const std::vector<gene> &gv)
               Expects(!gv.empty());
               Expects(gv.back().category() == symbol::default_category);
 
-              return std::ranges::max(
-                gv,
-                [](const gene &g1, const gene &g2)
-                {
-                  return g1.category() < g2.category();
-                }).category() + 1;
+              return std::ranges::max(gv, {}, &gene::category).category() + 1;
             }())
 {
   for (locus::index_t i(0); const auto &g : gv)
@@ -926,10 +921,7 @@ bool individual::load_impl(std::istream &in, const symbol_set &ss)
       return false;
 
     if (!opcode)
-    {
-      g = gene();
       continue;
-    }
 
     --opcode;
 
@@ -939,21 +931,18 @@ bool individual::load_impl(std::istream &in, const symbol_set &ss)
     if (!temp.func)
       return false;
 
-    if (const auto arity = temp.func->arity())
-    {
-      temp.args.resize(arity);
+    temp.args.resize(temp.func->arity());
 
-      for (auto &arg : temp.args)
-        if (value_t v; !ultra::load(in, ss, v) || !has_value(v))
-          return false;
-        else
-          arg = v;
-    }
+    for (auto &arg : temp.args)
+      if (value_t v; !ultra::load(in, ss, v) || !has_value(v))
+        return false;
+      else
+        arg = v;
 
-    g = temp;
+    g = std::move(temp);
   }
 
-  genome_ = genome;
+  genome_ = std::move(genome);
   return true;
 }
 
@@ -1092,10 +1081,8 @@ bool individual::is_valid() const
     return false;
   }
 
-  if (signature() != hash())
+  if (const auto s(signature()), h(hash()); s != h)
   {
-    const auto s(signature());
-    const auto h(hash());
     ultraERROR("Actual signature ({}{}) doesn't match the individual` "
                "({}{})", s.data[0], s.data[1], h.data[0], h.data[1]);
     return false;
