@@ -678,16 +678,17 @@ void crossover_engine::dependency()
 /// entire functional subexpression is preserved.
 void crossover_engine::tree()
 {
-  auto crossover_ = [&](this auto &self, const locus &l) -> void
+  // Pass self explicitly to avoid a GCC bug with implicit this capture.
+  auto copy_subtree = [this](auto &self, const locus &l) -> void
   {
     to_.genome_(l) = from_[l];
 
     for (const auto &al : from_[l].args)
       if (std::holds_alternative<D_ADDRESS>(al))
-        self(from_[l].locus_of_argument(al));
+        self(self, from_[l].locus_of_argument(al));
   };
 
-  crossover_(random_locus(from_));
+  copy_subtree(copy_subtree, random_locus(from_));
 }
 
 /// Dispatches to the crossover operator selected by the donor parent and
