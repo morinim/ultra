@@ -26,24 +26,40 @@
 namespace
 {
 
+using namespace ultra;
+
 [[nodiscard]] double sample_address_end(double p_address)
 {
-  Expects(ultra::in_0_1(p_address));
+  Expects(in_0_1(p_address));
 
   if (p_address <= 0.1)
     return p_address;
 
-  return ultra::random::between(0.1, p_address);
+  return random::between(0.1, p_address);
 }
 
-[[nodiscard]] double address_probability(ultra::locus::index_t index,
-                                         ultra::locus::index_t size,
+[[nodiscard]] double address_probability(locus::index_t index,
+                                         locus::index_t size,
                                          double sampled_end)
 {
   Expects(index < size);
-  Expects(ultra::in_0_1(sampled_end));
+  Expects(in_0_1(sampled_end));
 
   return sampled_end * static_cast<double>(index) / size;
+}
+
+void random_gene(gene &g, const problem &p,
+                 locus::index_t i, symbol::category_t c, double p_address)
+{
+  g.func = p.sset.roulette_function(c);
+  g.args.resize(g.func->arity());
+
+  std::ranges::transform(
+    g.func->categories(), g.args.begin(),
+    [&](symbol::category_t arg_c)
+    {
+      return p.sset.random_argument(i, arg_c, p_address);
+    });
 }
 
 }  // namespace
@@ -73,19 +89,9 @@ individual::individual(const problem &p) : genome_(p.params.slp.code_length,
     for (symbol::category_t c(0); c < c_sup; ++c)
       if (p.sset.functions(c))
       {
-        gene &g(genome_(i, c));
-
-        g.func = p.sset.roulette_function(c);
-        g.args.reserve(g.func->arity());
-
         const auto p_address(address_probability(i, i_sup, sampled_end));
 
-        std::ranges::transform(
-          g.func->categories(), std::back_inserter(g.args),
-          [&](symbol::category_t arg_c)
-          {
-            return p.sset.random_argument(i, arg_c, p_address);
-          });
+        random_gene(genome_(i, c), p, i, c, p_address);
       }
 
   signature_ = hash();
@@ -865,15 +871,8 @@ unsigned individual::mutation(const problem &prb, double temperature)
       if (const auto pos(random::sup(c_gene.args.size() + 1));
           pos == c_gene.args.size())  // entire function
       {
-        c_gene.func = prb.sset.roulette_function(c_gene.category());
-        c_gene.args.resize(c_gene.func->arity());
-
-        std::ranges::transform(
-          c_gene.func->categories(), c_gene.args.begin(),
-          [&](symbol::category_t c)
-          {
-            return prb.sset.random_argument(c_idx, c, p_address);
-          });
+        const auto c(c_gene.category());
+        random_gene(c_gene, prb, c_idx, c, p_address);
       }
       else  // just input parameter
       {
