@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <expected>
 #include <ranges>
+#include <span>
 #include <vector>
 
 namespace
@@ -239,8 +240,7 @@ void individual::pack(const locus &l, hash_sink &sink) const
       else if constexpr (std::same_as<T, D_IVECTOR>)
       {
         sink.write(bytes_view(static_cast<std::uint32_t>(v.size())));
-        for (const auto &elem : v)
-          sink.write(bytes_view(elem));
+        sink.write(std::as_bytes(std::span(v)));
       }
       else if constexpr (std::same_as<T, const D_NULLARY *>
                          || std::same_as<T, const D_VARIABLE *>)
