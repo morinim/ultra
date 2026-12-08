@@ -74,6 +74,8 @@ public:
 
 private:
   [[nodiscard]] const gene &current_gene() const noexcept;
+  [[nodiscard]] value_t eval_gene_at(const locus &) const;
+  [[nodiscard]] value_t eval_non_address(const value_t &) const;
 
   const gp::individual *prg_;
 
@@ -81,7 +83,7 @@ private:
   mutable matrix<elem_> cache_;
 
   mutable locus ip_ {};  // instruction pointer
-  std::uint8_t stamp_ {0};
+  decltype(elem_::stamp) stamp_ {0};
 };
 
 extern value_t run(const gp::individual &);

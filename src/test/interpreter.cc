@@ -50,8 +50,7 @@ TEST_CASE_FIXTURE(fixture1, "Run")
         {f_abs, {x->instance()}}    // [0] ABS $X
       });
 
-    const auto ret(run(i));
-    CHECK(real::base(ret) == doctest::Approx(x_val));
+    CHECK(real::base(run(i)) == doctest::Approx(x_val));
   }
 
   SUBCASE("Add")
@@ -61,8 +60,7 @@ TEST_CASE_FIXTURE(fixture1, "Run")
         {f_add, {x->instance(), y->instance()}}    // [0] ADD $X, $Y
       });
 
-    const auto ret(run(i));
-    CHECK(real::base(ret) == doctest::Approx(x_val + y_val));
+    CHECK(real::base(run(i)) == doctest::Approx(x_val + y_val));
   }
 
   SUBCASE("Aq")
@@ -74,8 +72,7 @@ TEST_CASE_FIXTURE(fixture1, "Run")
 
     repeat_with_various_z([&]
     {
-      const auto ret(run(i));
-      CHECK(real::base(ret) == doctest::Approx(rz / std::numbers::sqrt2));
+      CHECK(real::base(run(i)) == doctest::Approx(rz / std::numbers::sqrt2));
     });
   }
 
@@ -88,8 +85,7 @@ TEST_CASE_FIXTURE(fixture1, "Run")
 
     repeat_with_various_z([&]
     {
-      const auto ret(run(i));
-      CHECK(real::base(ret) == doctest::Approx(rz));
+      CHECK(real::base(run(i)) == doctest::Approx(rz));
     });
   }
 
@@ -100,8 +96,7 @@ TEST_CASE_FIXTURE(fixture1, "Run")
         {f_idiv, {x->instance(), 0.0}}    // [0] IDIV $X, $0.0
       });
 
-    const auto ret(run(i));
-    CHECK(!has_value(ret));
+    CHECK(!has_value(run(i)));
   }
 
   SUBCASE("Ifz")
@@ -114,8 +109,7 @@ TEST_CASE_FIXTURE(fixture1, "Run")
 
     repeat_with_various_z([&]
     {
-      const auto ret(run(i));
-      CHECK(real::base(ret) == doctest::Approx(0.0));
+      CHECK(real::base(run(i)) == doctest::Approx(0.0));
     });
   }
 
@@ -126,8 +120,7 @@ TEST_CASE_FIXTURE(fixture1, "Run")
         {f_sqrt, {-1.0}}    // [0] SQRT $-1.0
       });
 
-    const auto ret(run(i));
-    CHECK(!has_value(ret));
+    CHECK(!has_value(run(i)));
   }
 
   SUBCASE("Mix 1")
@@ -139,8 +132,7 @@ TEST_CASE_FIXTURE(fixture1, "Run")
         {f_sub, {1_addr, 0_addr}}  // [2] SUB [1], [0]
       });
 
-    const auto ret(run(i));
-    CHECK(real::base(ret) == doctest::Approx(1.0));
+    CHECK(real::base(run(i)) == doctest::Approx(1.0));
   }
 
   SUBCASE("Mix 2")
@@ -154,8 +146,7 @@ TEST_CASE_FIXTURE(fixture1, "Run")
 
     repeat_with_various_z([&]
     {
-      const auto ret(run(i));
-      CHECK(real::base(ret) == doctest::Approx(0.0));
+      CHECK(real::base(run(i)) == doctest::Approx(0.0));
     });
   }
 }
@@ -176,24 +167,24 @@ TEST_CASE_FIXTURE(fixture1, "Interpreter cache")
 
   SUBCASE("Repeated run invalidates cached values")
   {
+    for (const double v : {1.0, 2.0, -3.0})
+    {
+      rz = v;
+      CHECK(real::base(intr.run()) == doctest::Approx(4.0 * v));
+    }
+  }
+
+  SUBCASE("Cache stamp wraparound clears stale entries")
+  {
     rz = 1.0;
     CHECK(real::base(intr.run()) == doctest::Approx(4.0));
 
+    // Execute gene 0 directly so its cached value keeps stamp 1.
+    for (unsigned n(2); n <= 255; ++n)
+      intr.run({0, symbol::default_category});
+
     rz = 2.0;
     CHECK(real::base(intr.run()) == doctest::Approx(8.0));
-
-    rz = -3.0;
-    CHECK(real::base(intr.run()) == doctest::Approx(-12.0));
-  }
-
-  SUBCASE("Repeated run survives cache stamp wraparound")
-  {
-    for (unsigned j(0); j < 300; ++j)
-    {
-      rz = static_cast<double>(j);
-      const auto ret(intr.run());
-      CHECK(real::base(ret) == doctest::Approx(4.0 * rz));
-    }
   }
 }
 

@@ -10,11 +10,8 @@
  *  You can obtain one at http://mozilla.org/MPL/2.0/
  */
 
-#include <sstream>
-
 #include "kernel/gp/gene.h"
 #include "kernel/gp/primitive/real.h"
-#include "utility/misc.h"
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "third_party/doctest/doctest.h"
@@ -26,15 +23,15 @@ TEST_CASE("Base")
 {
   using namespace ultra;
 
-  real::add add_inst, *add = &add_inst;
+  const real::add add;
 
-  gene g(add, {1.0, 2.0});
+  const gene g(&add, {1.0, 2.0});
   CHECK(g.is_valid());
   const bool self_eq(g == g);
   CHECK(self_eq);
-  CHECK(g.category() == add->category());
+  CHECK(g.category() == add.category());
 
-  const bool diff(g != gene(add, {1.0, 3.0}));
+  const bool diff(g != gene(&add, {1.0, 3.0}));
   CHECK(diff);
 }
 
@@ -42,15 +39,20 @@ TEST_CASE("Locus of argument")
 {
   using namespace ultra;
 
-  real::add add_inst, *add = &add_inst;
+  struct typed_function final : function
+  {
+    typed_function() : function("TYPED", symbol::default_category, {1, 2}) {}
 
-  gene g(add, {123_addr, 456_addr});
+    [[nodiscard]] value_t eval(const params &) const override { return {}; }
+  };
 
-  CHECK(g.locus_of_argument(0) == locus{123, symbol::default_category});
-  CHECK(g.locus_of_argument(1) == locus{456, symbol::default_category});
+  const typed_function f;
+  const gene g(&f, {123_addr, 456_addr});
 
-  CHECK(g.locus_of_argument(0) == g.locus_of_argument(g.args[0]));
-  CHECK(g.locus_of_argument(1) == g.locus_of_argument(g.args[1]));
+  CHECK(g.locus_of_argument(0) == locus{123, 1});
+  CHECK(g.locus_of_argument(1) == locus{456, 2});
+  CHECK(g.locus_of_argument(g.args[0]) == locus{123, 1});
+  CHECK(g.locus_of_argument(g.args[1]) == locus{456, 2});
 }
 
 }  // TEST_SUITE("GENE")

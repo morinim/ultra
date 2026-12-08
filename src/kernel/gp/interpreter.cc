@@ -23,6 +23,30 @@ const gene &interpreter::current_gene() const noexcept
   return (*prg_)[ip_];
 }
 
+value_t interpreter::eval_gene_at(const locus &target) const
+{
+  revert_on_scope_exit _ {ip_};
+  ip_ = target;
+  return current_gene().func->eval(*this);
+}
+
+value_t interpreter::eval_non_address(const value_t &arg) const
+{
+  Expects(arg.index() != d_address);
+
+  switch (arg.index())
+  {
+  case d_nullary:
+    return std::get<const D_NULLARY *>(arg)->eval();
+
+  case d_variable:
+    return std::get<const D_VARIABLE *>(arg)->eval(*this);
+
+  default:
+    return arg;
+  }
+}
+
 ///
 /// \param[in] ind individual whose value we are interested in
 ///
@@ -95,29 +119,29 @@ value_t interpreter::run()
 value_t interpreter::fetch_arg(std::size_t i) const
 {
   const gene &g(current_gene());
+  Expects(i < g.func->arity());
 
-  assert(i < g.func->arity());
-  if (const auto &arg(g.args[i]); arg.index() == d_address)
+  const auto &arg(g.args[i]);
+  if (arg.index() == d_address)
   {
-    auto &elem(cache_(g.locus_of_argument(i)));
+    const auto address(g.locus_of_argument(i));
+    auto &elem(cache_(address));
 
     if (elem.stamp != stamp_)
     {
-      elem.value = fetch_opaque_arg(i);
+      elem.value = eval_gene_at(address);
       elem.stamp = stamp_;
     }
 #if !defined(NDEBUG)
     else  // cache not empty... checking if the cached value is right
-    {
-      assert(fetch_opaque_arg(i) == elem.value);
-    }
+      assert(eval_gene_at(address) == elem.value);
 #endif
 
     Ensures(elem.stamp == stamp_);
     return elem.value;
   }
 
-  return fetch_opaque_arg(i);
+  return eval_non_address(arg);
 }
 
 ///
@@ -146,28 +170,11 @@ value_t interpreter::fetch_arg(std::size_t i) const
 value_t interpreter::fetch_opaque_arg(std::size_t i) const
 {
   const gene &g(current_gene());
+  Expects(i < g.func->arity());
 
-  assert(i < g.func->arity());
   const auto &arg(g.args[i]);
-  switch (arg.index())
-  {
-  case d_address:
-  {
-    revert_on_scope_exit _ {ip_};
-    ip_ = g.locus_of_argument(i);
-
-    return current_gene().func->eval(*this);
-  }
-
-  case d_nullary:
-    return std::get<const D_NULLARY *>(arg)->eval();
-
-  case d_variable:
-    return std::get<const D_VARIABLE *>(arg)->eval(*this);
-
-  default:
-    return arg;
-  }
+  return arg.index() == d_address ? eval_gene_at(g.locus_of_argument(i))
+                                  : eval_non_address(arg);
 }
 
 ///
