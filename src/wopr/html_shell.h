@@ -62,26 +62,18 @@ void append_json(std::string &out, T value)
   out += std::to_string(value);
 }
 
-/// Appends a JSON array from `values` using `append_fn(out, element)`.
-template<typename T, typename AppendFn>
-void append_json_array(std::string &out, const std::vector<T> &values,
-                       AppendFn append_fn)
+/// Appends a JSON array from `values`.
+template<typename T>
+void append_json(std::string &out, const std::vector<T> &values)
 {
   out.push_back('[');
   for (std::size_t i(0); i < values.size(); ++i)
   {
     if (i)
       out.push_back(',');
-    append_fn(out, static_cast<const T &>(values[i]));
+    append_json(out, values[i]);
   }
   out.push_back(']');
-}
-
-template<typename T>
-void append_json(std::string &out, const std::vector<T> &values)
-{
-  append_json_array(out, values,
-                    [](std::string &s, const T &v) { append_json(s, v); });
 }
 
 /// Appends a JSON object key-value pair to `out`.
@@ -108,7 +100,7 @@ public:
     out_.push_back('{');
   }
 
-  ~json_object() { close(); }
+  ~json_object() { out_.push_back('}'); }
 
   json_object(const json_object &) = delete;
   json_object &operator=(const json_object &) = delete;
@@ -120,19 +112,9 @@ public:
     first_ = false;
   }
 
-  void close()
-  {
-    if (!closed_)
-    {
-      out_.push_back('}');
-      closed_ = true;
-    }
-  }
-
 private:
   std::string &out_;
   bool first_ {true};
-  bool closed_ {false};
 };
 
 /// Builds the shared dashboard page with additional content below the charts.
