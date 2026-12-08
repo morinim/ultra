@@ -43,6 +43,8 @@ namespace ultra
 class function : public symbol
 {
 public:
+  // ---- Member types ----
+
   /// Type used to describe the categories of input parameters.
   ///
   /// The size of this container defines the arity of the function.
@@ -53,13 +55,70 @@ public:
 
   class params;
 
-  function(const std::string &, return_type, param_data_types);
-  function(const std::string &, std::size_t);
+  // ---- Constructors ----
 
-  [[nodiscard]] category_t param_category(std::size_t) const noexcept;
-  [[nodiscard]] const param_data_types &categories() const noexcept;
+  /// Constructs a typed function.
+  ///
+  /// \param[in] name string representation of the function (e.g. "ADD", "+")
+  /// \param[in] r    return category of the function
+  /// \param[in] par  categories of the input parameters
+  ///
+  /// This constructor is typically used in strongly typed GP, where both
+  /// argument and return categories are explicitly specified.
+  function(const std::string &name, category_t r, param_data_types par)
+    : symbol(name, r), params_(std::move(par))
+  {
+    Ensures(is_valid());
+  }
 
-  [[nodiscard]] std::size_t arity() const noexcept;
+  /// Constructs an untyped function with the given arity.
+  ///
+  /// \param[in] name   string representation of the function
+  /// \param[in] n_pars number of input parameters
+  ///
+  /// \remark
+  /// The function and all its parameters are assigned to
+  /// `symbol::default_category`. This constructor is intended for GP
+  /// configurations where strong typing is not used.
+  function(const std::string &name, std::size_t n_pars)
+    : function(name, symbol::default_category,
+               param_data_types(n_pars, symbol::default_category))
+  {
+  }
+
+  // ---- Observers ----
+
+  /// Returns the category of a specific input parameter.
+  ///
+  /// \param[in] i index of the input parameter
+  /// \return      category of the `i`-th parameter
+  [[nodiscard]] category_t param_category(std::size_t i) const noexcept
+  {
+    Expects(i < arity());
+    return categories()[i];
+  }
+
+  /// Returns the list of input parameter categories.
+  ///
+  /// \return constant reference to the parameter category list
+  ///
+  /// \remark
+  /// The size of the returned container is equal to the function arity.
+  [[nodiscard]] const param_data_types &categories() const noexcept
+  {
+    return params_;
+  }
+
+  /// Returns the number of input parameters of the function.
+  ///
+  /// \return function arity
+  [[nodiscard]] std::size_t arity() const noexcept
+  {
+    Expects(params_.size());
+    return params_.size();
+  }
+
+  // ---- Algorithms ----
 
   /// Evaluates the function for the given parameters.
   ///
@@ -74,6 +133,8 @@ public:
   /// Implementations must not assume any particular evaluation order of
   /// parameters.
   virtual value_t eval(const params &) const = 0;
+
+  // ---- Misc ----
 
   /// Returns a string representation of the function.
   ///

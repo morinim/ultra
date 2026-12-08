@@ -15,6 +15,7 @@
 
 #include "kernel/gp/locus.h"
 #include "kernel/gp/function.h"
+#include "utility/misc.h"
 
 namespace ultra
 {
@@ -54,6 +55,7 @@ namespace ultra
 struct gene
 {
   // ---- Member types ----
+
   /// Type used to store the arguments of the function.
   using arg_pack = std::vector<value_t>;
 
@@ -65,13 +67,74 @@ struct gene
   /// valid and typically represents an unused slot in an individual's genome.
   gene() = default;
 
-  gene(const function *, const arg_pack &);
+  /// Constructs an active gene.
+  ///
+  /// \param[in] f pointer to the function symbol
+  /// \param[in] a arguments list for the function
+  ///
+  /// This constructor is primarily intended for debugging and hand-crafted
+  /// individuals:
+  ///
+  ///     std::vector<gene> g
+  ///     {
+  ///       {f_add, {1, 2}},  // [0] ADD 1,2
+  ///       {    y,     {}},  // [1] Y
+  ///       {    x,     {}}   // [2] X
+  ///     };
+  gene(const function *f, const arg_pack &a) : func(f), args(a)
+  {
+    Expects(f);
+    Expects(a.size() == f->arity());
+  }
 
-  [[nodiscard]] locus locus_of_argument(std::size_t) const noexcept;
+  // ---- Observers ----
+
+  /// Returns the locus referenced by the `i`-th argument.
+  ///
+  /// \param[in] i index of the argument
+  /// \return      the locus addressed by argument `i`
+  ///
+  /// The returned locus uses the category required by the function for the
+  /// `i`-th argument.
+  [[nodiscard]] locus locus_of_argument(std::size_t i) const noexcept
+  {
+    Expects(func);
+    Expects(i < func->arity());
+    Expects(std::holds_alternative<D_ADDRESS>(args[i]));
+
+    return {static_cast<locus::index_t>(std::get<D_ADDRESS>(args[i])),
+            func->param_category(i)};
+  }
+
+  /// Returns the locus referenced by an argument value.
+  ///
+  /// \param[in] a an argument belonging to this gene
+  /// \return      the locus addressed by `a`
+  ///
+  /// The argument position is inferred from the argument list in order to
+  /// recover the correct category.
   [[nodiscard]] locus locus_of_argument(
-    const arg_pack::value_type &) const noexcept;
+    const arg_pack::value_type &a) const noexcept
+  {
+    Expects(func);
+    Expects(std::holds_alternative<D_ADDRESS>(a));
 
-  [[nodiscard]] symbol::category_t category() const noexcept;
+    return {
+             static_cast<locus::index_t>(std::get<D_ADDRESS>(a)),
+             func->param_category(get_index(a, args))
+           };
+  }
+
+  /// Returns the output category of the gene.
+  ///
+  /// \return the category of the function represented by this gene
+  [[nodiscard]] symbol::category_t category() const noexcept
+  {
+    Expects(func);
+    return func->category();
+  }
+
+  // ---- Comparison ----
 
   /// Equality comparison.
   ///
@@ -79,9 +142,11 @@ struct gene
   /// identical arguments.
   [[nodiscard]] bool operator==(const gene &) const noexcept = default;
 
+  // ---- Misc ----
+
   [[nodiscard]] bool is_valid() const noexcept;
 
-  // Public data members.
+  // ---- Public data members ----
   const function *func {};  ///< Pointer to the function symbol
   arg_pack        args {};  ///< Arguments of the function
 };
