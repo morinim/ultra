@@ -78,11 +78,6 @@ team<I>::team(std::vector<I> v) : individuals_(std::move(v))
 template<Individual I>
 unsigned team<I>::mutation(const problem &prb, double temperature)
 {
-  //const auto nm(random::element(individuals_).mutation(prb, temperature));
-  //if (nm)
-  //  signature_.clear();
-  //return nm;
-
   unsigned nm(0);
   for (auto &i : individuals_)
     nm += i.mutation(prb, temperature);

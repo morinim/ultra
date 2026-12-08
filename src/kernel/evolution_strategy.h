@@ -272,11 +272,9 @@ template<class ES, class P> concept RefinementStrategy =
   && Population<P>
   && requires(const std::remove_reference_t<ES> &strategy, P &pop)
      {
+       requires std::is_pointer_v<decltype(strategy.refinement_subgroup(pop))>;
        requires Population<
          std::remove_pointer_t<decltype(strategy.refinement_subgroup(pop))>>;
-
-       { strategy.refinement_subgroup(pop) } -> std::convertible_to<
-         std::remove_pointer_t<decltype(strategy.refinement_subgroup(pop))> *>;
      };
 
 #include "kernel/evolution_strategy.tcc"

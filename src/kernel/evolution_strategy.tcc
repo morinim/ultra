@@ -126,9 +126,11 @@ void evolution_strategy<E>::after_generation(
     const auto &params(pop.problem().params);
     assert(params.evolution.max_stuck_gen);
 
+    if (sum.stagnation() <= params.evolution.max_stuck_gen)
+      return;
+
     for (const auto layers(pop.range_of_layers()); auto &layer : layers)
-      if (sum.stagnation() > params.evolution.max_stuck_gen
-          && issmall(sum.az.fit_dist(layer).variance()))
+      if (issmall(sum.az.fit_dist(layer).variance()))
       {
         layer.reset(pop.problem());
         ultraINFO("Resetting layer {}", layer.uid());
@@ -295,36 +297,33 @@ void alps_es<E>::after_generation(P &pop,
         ultraDEBUG("ALPS: erasing layer UID={}", layer->uid());
         layer = pop.erase(layer);
         layer_structure_changed = true;
+        continue;
       }
-      else
+
+      const auto sd(sum.az.fit_dist(*layer).standard_deviation());
+
+      if (issmall(sd))
       {
-        const auto sd(sum.az.fit_dist(*layer).standard_deviation());
-        const bool converged(issmall(sd));
+        const auto new_allowed(std::max(params.population.min_individuals,
+                                        layer->size() / 2));
 
-        if (converged)
+        if (new_allowed < layer->allowed())
         {
-          const auto prev_allowed(layer->allowed());
-          const auto new_allowed(std::max(params.population.min_individuals,
-                                          layer->size() / 2));
+          ultraDEBUG("ALPS: decreasing allowed individuals of layer "
+                     "UID={} to {}", layer->uid(), new_allowed);
 
-          if (new_allowed < prev_allowed)
-          {
-            ultraDEBUG("ALPS: decreasing allowed individuals of layer "
-                         "UID={} to {}", layer->uid(), new_allowed);
-
-            layer->allowed(new_allowed);
-          }
+          layer->allowed(new_allowed);
         }
-        else if (layer->allowed() < params.population.individuals)
-        {
-          ultraDEBUG("ALPS: restoring allowed individuals of layer UID={} "
-                       "to {}", layer->uid(), params.population.individuals);
-
-          layer->allowed(params.population.individuals);
-        }
-
-        ++layer;
       }
+      else if (layer->allowed() < params.population.individuals)
+      {
+        ultraDEBUG("ALPS: restoring allowed individuals of layer UID={} "
+                   "to {}", layer->uid(), params.population.individuals);
+
+        layer->allowed(params.population.individuals);
+      }
+
+      ++layer;
     }
   }
 
