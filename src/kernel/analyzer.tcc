@@ -128,20 +128,6 @@ group_stat<I, F> *analyzer<I, F>::group(population_uid uid)
 }
 
 ///
-/// \return aggregate `group_stat` considering every subgroup of the population
-///
-template<Individual I, Fitness F>
-group_stat<I, F> analyzer<I, F>::overall_group_stat() const
-{
-  group_stat<I, F> ret;
-
-  for (const auto &gs : group_stat_)
-    ret.merge(gs);
-
-  return ret;
-}
-
-///
 /// \return statistics about the crossover operators.
 ///         The `.empty()` method of the returned value can be `true`
 ///

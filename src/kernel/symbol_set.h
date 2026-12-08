@@ -63,7 +63,6 @@ public:
 
   [[nodiscard]] w_symbol::weight_t sum() const noexcept;
 
-  template<class F> void scale_weights(double, F);
   [[nodiscard]] const symbol *roulette() const;
 
   [[nodiscard]] bool is_valid() const;

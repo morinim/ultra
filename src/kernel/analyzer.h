@@ -66,8 +66,6 @@ public:
 
   void clear();
 
-  [[nodiscard]] group_stat<I, F> overall_group_stat() const;
-
   [[nodiscard]] distribution<double> age_dist() const;
   [[nodiscard]] auto crossover_types() const;
   [[nodiscard]] distribution<F> fit_dist() const;

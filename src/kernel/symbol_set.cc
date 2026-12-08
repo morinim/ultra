@@ -66,18 +66,6 @@ void sum_container::insert(const w_symbol &ws)
   std::ranges::sort(*this, std::ranges::greater{}, &w_symbol::weight);
 }
 
-template<class F>
-void sum_container::scale_weights(double ratio, F f)
-{
-  for (auto &s : elems_)
-    if (f(s))
-    {
-      sum_ -= s.weight;
-      s.weight = static_cast<w_symbol::weight_t>(s.weight * ratio);
-      sum_ += s.weight;
-    }
-}
-
 // Extracts a random symbol from the collection.
 //
 // \return a random symbol

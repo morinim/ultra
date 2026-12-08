@@ -354,11 +354,13 @@ void alps_es<E>::after_generation(P &pop,
 /// \param[out] params generic evolution parameters
 /// \return            parameters adjusted for ALPS
 ///
-/// Transforms a fully initialised default profile into strategy-specific defaults.
+/// Transforms a fully initialised default profile into strategy-specific
+/// defaults.
 ///
 /// \remark
-/// This function builds a default profile for the strategy. It does not merge those
-/// defaults with user constraints; `search::tune_parameters()` performs that merge.
+/// This function builds a default profile for the strategy. It doesn't merge
+/// those defaults with user constraints; `search::tune_parameters()` performs
+/// that merge.
 ///
 template<Evaluator E>
 parameters alps_es<E>::shape(parameters params)
