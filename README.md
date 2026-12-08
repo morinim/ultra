@@ -124,10 +124,11 @@ However, since core members of the project have no access to these platforms, UL
 
 * A C++23-standard-compliant compiler
 * [CMake][cmake]
+* [Python 3][python] (used during the build to generate the single-include header and by auxiliary tools)
 
 ### Optional
 
-* [Python 3][python] for additional functionalities
+* [GJS][gjs] (required only to run the full `wopr` test suite)
 
 
 ## GETTING THE SOURCE
@@ -236,6 +237,7 @@ So, don't be afraid of a different *MAJOR* version and read the release notes fo
 [eos]: https://www.eosdev.it/
 [features]: https://github.com/morinim/ultra/wiki/features
 [first_60_min]: https://ultraevolution.org/wiki/first_60_minutes/
+[gjs]: https://gjs.guide/
 [homepage]: https://github.com/morinim/ultra
 [issue]: https://github.com/morinim/ultra/issues
 [license]: https://github.com/morinim/ultra/blob/master/LICENSE
