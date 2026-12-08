@@ -23,7 +23,7 @@ const gene &interpreter::current_gene() const noexcept
   return (*prg_)[ip_];
 }
 
-value_t interpreter::eval_gene_at(const locus &target) const
+value_t interpreter::eval_gene_at(locus target) const
 {
   revert_on_scope_exit _ {ip_};
   ip_ = target;
@@ -68,7 +68,7 @@ interpreter::interpreter(const gp::individual &ind)
 /// sets the instruction pointer to the specified locus and evaluates the gene
 /// located there.
 ///
-value_t interpreter::run(const locus &l)
+value_t interpreter::run(locus l)
 {
   Expects(l.index < prg_->size());
   Expects(l.category < prg_->categories());

@@ -62,7 +62,7 @@ public:
   explicit interpreter(const gp::individual &);
   virtual ~interpreter() = default;
 
-  value_t run(const locus &);
+  value_t run(locus);
   value_t run();
 
   [[nodiscard]] value_t fetch_arg(std::size_t) const final;
@@ -74,7 +74,7 @@ public:
 
 private:
   [[nodiscard]] const gene &current_gene() const noexcept;
-  [[nodiscard]] value_t eval_gene_at(const locus &) const;
+  [[nodiscard]] value_t eval_gene_at(locus) const;
   [[nodiscard]] value_t eval_non_address(const value_t &) const;
 
   const gp::individual *prg_;
