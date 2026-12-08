@@ -76,8 +76,20 @@ public:
   [[nodiscard]] locus::index_t size() const noexcept;
 
   // ---- Element access ----
-  [[nodiscard]] const gene &operator[](const locus &) const noexcept;
-  [[nodiscard]] locus start() const noexcept;
+
+  /// \param[in] l locus of a `gene`
+  /// \return      the `l`-th gene of `this` individual
+  [[nodiscard]] const gene &operator[](locus l) const noexcept
+  {
+    return genome_(l);
+  }
+
+  /// \return the first gene of the individual (the first instruction of the
+  ///         program)
+  [[nodiscard]] locus start() const noexcept
+  {
+    return {size() - 1, symbol::default_category};
+  }
 
   // ---- Recombination operators ----
   enum crossover_t {one_point, two_points, tree, uniform, dependency,
@@ -111,7 +123,7 @@ private:
   // ---- Private member functions ----
   [[nodiscard]] exon_view exons();
   [[nodiscard]] hash_t hash() const override;
-  void pack(const locus &, hash_sink &) const;
+  void pack(locus, hash_sink &) const;
 
   // ---- Serialization ----
   [[nodiscard]] bool load_impl(std::istream &, const symbol_set &) override;

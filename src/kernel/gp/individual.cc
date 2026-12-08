@@ -201,7 +201,7 @@ const_exon_view individual::cexons() const
 ///
 /// \see murmurhash3_sink
 ///
-void individual::pack(const locus &l, hash_sink &sink) const
+void individual::pack(locus l, hash_sink &sink) const
 {
   const gene &g(genome_(l));
 
@@ -254,24 +254,6 @@ hash_t individual::hash() const
 
   pack(start(), sink);
   return sink.final();
-}
-
-///
-/// \param[in] l locus of a `gene`
-/// \return      the `l`-th gene of `this` individual
-///
-const gene &individual::operator[](const locus &l) const noexcept
-{
-  return genome_(l);
-}
-
-///
-/// \return the first gene of the individual (the first instruction of the
-///         program)
-///
-locus individual::start() const noexcept
-{
-  return {size() - 1, symbol::default_category};
 }
 
 ///
@@ -659,7 +641,7 @@ void crossover_engine::dependency()
 void crossover_engine::tree()
 {
   // Pass self explicitly to avoid a GCC bug with implicit this capture.
-  auto copy_subtree = [this](auto &self, const locus &l) -> void
+  auto copy_subtree = [this](auto &self, locus l) -> void
   {
     to_.genome_(l) = from_[l];
 
@@ -1144,7 +1126,7 @@ namespace
 }
 
 void print_locus(std::ostream &s, const ultra::gp::individual &prg,
-                 const ultra::locus &l)
+                 ultra::locus l)
 {
   Expects(prg.categories());
 
