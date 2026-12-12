@@ -258,6 +258,23 @@ search<P> &search<P>::stop_source(std::stop_source ss)
 }
 
 ///
+/// Sets the user stop predicate copied to each evolution.
+///
+/// \param[in] f predicate returning `true` to stop only the current run,
+///              or empty to disable polling (the default)
+/// \return      a reference to *this* object
+///
+/// To restore the previous behaviour of pressing `.` to stop the current run,
+/// call `s.user_stop([] { return ultra::console.user_stop(); });`.
+///
+template<Individual P>
+search<P> &search<P>::user_stop(user_stop_callback_t f)
+{
+  std::visit([&](auto &s) { s.user_stop(std::move(f)); }, engine_);
+  return *this;
+}
+
+///
 /// Sets the search/evolution logger.
 ///
 /// \param[in] sl logger

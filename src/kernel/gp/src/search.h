@@ -107,6 +107,7 @@ public:
   template<class F> search &refinement(F &&);
   search &stop_source(std::stop_source);
   search &tag(const std::string &);
+  search &user_stop(user_stop_callback_t);
 
   template<ValidationStrategy, class... Args>
   search &validation_strategy(Args && ...);

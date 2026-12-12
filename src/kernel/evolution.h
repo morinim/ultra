@@ -20,7 +20,6 @@
 #include "kernel/refiner.h"
 #include "kernel/search_log.h"
 
-#include "utility/term.h"
 #include "utility/thread_pool.h"
 #include "utility/timer.h"
 
@@ -133,7 +132,7 @@ private:
 
   after_generation_callback_t after_generation_callback_ {};
   refinement_callback_t refinement_callback_ {};
-  user_stop_callback_t user_stop_callback_ {[] { return console.user_stop(); }};
+  user_stop_callback_t user_stop_callback_ {};
 
   mutable search_log *search_log_ {nullptr};
   std::stop_source external_stop_source_ {std::nostopstate};

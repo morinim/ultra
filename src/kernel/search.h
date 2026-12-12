@@ -73,6 +73,7 @@ public:
   basic_search &messages(bool) noexcept;
   basic_search &tag(const std::string &);
   basic_search &stop_source(std::stop_source);
+  basic_search &user_stop(user_stop_callback_t);
 
   template<ValidationStrategy, class... Args>
   basic_search &validation_strategy(Args && ...);
@@ -103,6 +104,7 @@ protected:
   after_generation_callback_t after_generation_callback_ {};
   refinement_callback_t refinement_callback_ {};
   on_training_new_best_callback_t on_training_new_best_callback_ {};
+  user_stop_callback_t user_stop_callback_ {};
 
 private:
   // Template method of the `basic_search::run` member function.

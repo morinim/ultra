@@ -363,8 +363,11 @@ evolution<E> &evolution<E>::stop_source(std::stop_source ss)
 /// \return      a reference to *this* object (fluent interface)
 ///
 /// The thread executing `run()` polls the predicate before each generation
-/// and while waiting for evolution tasks. The default checks for the '.'
-/// key. A user stop leaves the external stop source unchanged.
+/// and while waiting for evolution tasks. Polling is disabled by default.
+/// A user stop leaves the external stop source unchanged.
+///
+/// To restore the previous behaviour of pressing `.` to stop the current run,
+/// call `evo.user_stop([] { return ultra::console.user_stop(); });`.
 ///
 template<Evaluator E>
 evolution<E> &evolution<E>::user_stop(user_stop_callback_t f)

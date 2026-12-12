@@ -60,6 +60,40 @@ private:
 TEST_SUITE("src::search")
 {
 
+TEST_CASE("User stops through the search facade apply to each run")
+{
+  using namespace ultra;
+
+  std::istringstream training("-2.0, -1.0\n0.0, 0.0\n2.0, 1.0\n4.0, 2.0\n");
+  src::problem prob(training);
+  prob.insert<real::add>();
+  prob.params.evolution.generations = 2;
+  prob.params.population.individuals = 10;
+  prob.params.population.init_subgroups = 1;
+
+  unsigned generations {0};
+  bool stop {false};
+  src::search s(prob);
+  s.messages(false).after_generation([&](const auto &, const auto &)
+  {
+    ++generations;
+    stop = true;
+  });
+  s.user_stop([&] { return std::exchange(stop, false); });
+
+  SUBCASE("Each run stops after its first generation")
+  {
+    CHECK(s.run(2).runs() == 2);
+    CHECK(generations == 2);
+  }
+
+  SUBCASE("Clearing the predicate restores the default")
+  {
+    CHECK(s.user_stop({}).run(2).runs() == 2);
+    CHECK(generations == 4);
+  }
+}
+
 TEST_CASE("Common random numbers through the search facade")
 {
   using namespace ultra;
