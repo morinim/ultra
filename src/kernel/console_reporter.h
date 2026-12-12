@@ -29,14 +29,27 @@
 namespace ultra
 {
 
+///
+/// Reports evolution progress and search results on the console.
+///
+/// Serves as the default observer for `evolution` and `basic_search`.
+/// The global `log::reporting_level` controls which messages appear.
+/// At `log::lPAROUT`, the status line uses a compact format and includes
+/// the snapshot tag, when present, to distinguish concurrent searches.
+///
 class console_reporter
 {
 public:
   template<Fitness F> void operator()(const evolution_snapshot<F> &) const;
+
   template<Fitness F> void operator()(const search_snapshot<F> &) const;
 
 private:
-  static std::string format_tag(std::string_view tag)
+  template<Fitness F>
+  [[nodiscard]] static std::string status_line(const evolution_snapshot<F> &,
+                                               std::string_view);
+
+  [[nodiscard]] static std::string format_tag(std::string_view tag)
   {
     return tag.empty() ? std::string{} : std::format("[{}] ", tag);
   }

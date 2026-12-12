@@ -245,16 +245,21 @@ basic_search<ES, E>::run(unsigned n,
 
     if (const auto prg(run_summary.best().ind); !prg.empty())
     {
-      std::vector metrics = { calculate_metrics(prg) };  // training metrics
+      search_snapshot<fitness_t> snapshot
+      {
+        .tag = tag_,
+        .run = r,
+        .measurements = {calculate_metrics(prg)}
+      };
 
       if (vs_->validation_setup(r))
-        metrics.push_back(calculate_metrics(prg));  // validation metrics
+        snapshot.measurements.push_back(calculate_metrics(prg));
 
       if (reporter_.result)
-        reporter_.result({tag_, r, metrics});
+        reporter_.result(snapshot);
 
       // Update the search statistics (possibly using the validation setup).
-      stats.update(prg, metrics.back(), run_summary.elapsed);
+      stats.update(prg, snapshot.measurements.back(), run_summary.elapsed);
     }
 
     if (search_log_)

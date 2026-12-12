@@ -22,7 +22,6 @@
 namespace ultra
 {
 
-template<Fitness F> struct evolution_snapshot;
 template<Individual I> class layered_population;
 template<Individual I, Fitness F> struct scored_individual;
 template<Individual I, Fitness F> class summary;
@@ -47,16 +46,6 @@ template<Evaluator E> using refinement_callback_t =
   std::function<std::optional<evaluator_fitness_t<E>>(
     evaluator_individual_t<E> &, const E &,
     const parameters::refinement_parameters &)>;
-
-/// Receives progress notifications from `evolution::run()`.
-///
-/// Notifications are delivered synchronously by the thread executing `run()`.
-/// Multiple fitness improvements between observations may result in a single
-/// `progress_event::new_best` notification.
-///
-/// \see on_new_best_callback_t for observing every accepted improvement.
-template<Fitness F> using reporter_callback_t =
-  std::function<void (const evolution_snapshot<F> &)>;
 
 using shake_function_callback_t = std::function<evaluation_context(unsigned)>;
 using user_stop_callback_t = std::function<bool()>;

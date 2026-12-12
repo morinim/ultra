@@ -18,6 +18,50 @@
 #define      ULTRA_CONSOLE_REPORTER_TCC
 
 template<Fitness F>
+std::string console_reporter::status_line(const evolution_snapshot<F> &s,
+                                          std::string_view phase)
+{
+  std::string perc;
+  if (s.planned_steps)
+    perc = std::to_string(std::uintmax_t(100) * s.completed_steps
+                          / s.planned_steps) + "%";
+
+  if (log::reporting_level == log::lPAROUT)
+  {
+    static constexpr std::string_view chrs("|/-\\");
+    return std::format("{}{} {} {}", format_tag(s.tag),
+                       chrs[s.elapsed.count() % chrs.size()], phase, perc);
+  }
+
+  auto line(std::format("{}  gen {} {} {}",
+                        lexical_cast<std::string>(s.elapsed),
+                        s.generation, phase, perc));
+
+  if (s.generation)
+  {
+    const auto seconds(
+      std::max(std::chrono::duration_cast<std::chrono::seconds>(s.elapsed),
+               1s).count());
+    const double gph(3600.0 * s.generation / seconds);
+    line += std::format("  [{}L", s.layers);
+    if (s.helpers)
+      line += std::format(" x {}T", 1 + s.helpers);
+    line += std::format(" | {0:.{1}f}gph]", gph, gph > 2.0 ? 0 : 1);
+  }
+
+  return line;
+}
+
+///
+/// Reports an evolution event.
+///
+/// \param[in] s evolution state at the time of the event
+///
+/// A status event refreshes the console line in place. A new best prints
+/// the fitness, generation, phase and elapsed time. Completion logs the
+/// final generation and elapsed time at `log::lINFO`.
+///
+template<Fitness F>
 void console_reporter::operator()(const evolution_snapshot<F> &s) const
 {
   if (log::reporting_level > log::lPAROUT)
@@ -26,58 +70,15 @@ void console_reporter::operator()(const evolution_snapshot<F> &s) const
   const std::string_view str_phase(s.phase == evolution_phase::evolution
                                    ? "evolution" : "refinement");
 
-  const auto tag(format_tag(s.tag));
-
   switch (s.event)
   {
   case progress_event::status:
-  {
-    std::string perc;
-
-    if (s.planned_steps)
-      perc = std::to_string(std::uintmax_t(100) * s.completed_steps
-                            / s.planned_steps) + "%";
-
-    std::string line;
-    if (log::reporting_level == log::lPAROUT)
-    {
-      static constexpr std::string_view chrs("|/-\\");
-
-      line = std::format("{}{} {} {}",
-                         tag,
-                         chrs[s.elapsed.count() % chrs.size()],
-                         str_phase,
-                         perc);
-    }
-    else if (log::reporting_level <= log::lSTDOUT)
-    {
-      const auto seconds(
-        std::max(std::chrono::duration_cast<std::chrono::seconds>(s.elapsed),
-                 1s).count());
-
-      line = std::format("{}  gen {} {} {}",
-                         lexical_cast<std::string>(s.elapsed),
-                         s.generation,
-                         str_phase,
-                         perc);
-
-      if (s.generation)
-      {
-        const double gph(3600.0 * s.generation / seconds);
-        line += std::format("  [{}L", s.layers);
-        if (s.helpers)
-          line += std::format(" x {}T", 1 + s.helpers);
-        line += std::format(" | {0:.{1}f}gph]", gph, gph > 2.0 ? 0 : 1);
-      }
-    }
-
-    console.status_line(line);
-
+    console.status_line(status_line(s, str_phase));
     break;
-  }
 
   case progress_event::new_best:
   {
+    const auto tag(format_tag(s.tag));
     const auto fitness(internal::streamed(s.fitness));
 
     ultraPAROUT("{}{:>8}{:>8}{:>12}:{:>13}", tag,
@@ -93,6 +94,14 @@ void console_reporter::operator()(const evolution_snapshot<F> &s) const
   }
 }
 
+///
+/// Reports the measurements for the best individual of a search run.
+///
+/// \param[in] s run number, tag and measurements for each evaluation phase
+///
+/// Prints one line for training and a second for validation when available.
+/// Each line shows fitness and, when available, accuracy as a percentage.
+///
 template<Fitness F>
 void console_reporter::operator()(const search_snapshot<F> &s) const
 {

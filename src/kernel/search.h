@@ -28,7 +28,6 @@
 #include <string>
 #include <stop_token>
 #include <utility>
-#include <vector>
 
 namespace ultra
 {

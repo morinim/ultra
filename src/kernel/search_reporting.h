@@ -13,7 +13,6 @@
 #if !defined(ULTRA_SEARCH_REPORTING_H)
 #define      ULTRA_SEARCH_REPORTING_H
 
-#include "kernel/evolution_callbacks.h"
 #include "kernel/evolution_reporting.h"
 #include "kernel/model_measurements.h"
 

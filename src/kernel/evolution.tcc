@@ -32,11 +32,18 @@ struct progress_tracker
 
   std::size_t helpers {0};
 
-  void new_generation()
+  void start_phase(evolution_phase phase, unsigned planned = 0) noexcept
   {
-    run_phase = evolution_phase::evolution;
-    planned_steps.store(0, std::memory_order_relaxed);
+    run_phase = phase;
+    planned_steps.store(planned, std::memory_order_relaxed);
     completed_steps.store(0, std::memory_order_relaxed);
+  }
+
+  [[nodiscard]] auto steps() const noexcept
+  {
+    const auto completed(completed_steps.load(std::memory_order_relaxed));
+    const auto planned(planned_steps.load(std::memory_order_relaxed));
+    return std::pair(std::max(planned, completed), completed);
   }
 };
 
@@ -227,8 +234,7 @@ void evolution<E>::report(progress_event e,
   if (!reporter_)
     return;
 
-  const auto completed(pt.completed_steps.load(std::memory_order_relaxed));
-  const auto planned(pt.planned_steps.load(std::memory_order_relaxed));
+  const auto [planned, completed] = pt.steps();
 
   reporter_(
   {
@@ -238,7 +244,7 @@ void evolution<E>::report(progress_event e,
     .generation = sum_.generation,
     .layers = pop_.layers(),
     .helpers = pt.helpers,
-    .planned_steps = std::max(planned, completed),
+    .planned_steps = planned,
     .completed_steps = completed,
     .elapsed =
       (e == progress_event::completed) ? sum_.elapsed : pt.from_start.elapsed(),
@@ -475,10 +481,8 @@ bool evolution<E>::perform_refinement(P &ref_pop,
     return false;
 
   // ********* Refine candidates in parallel *********
-  pt.run_phase = evolution_phase::refinement;
-  pt.planned_steps.store(static_cast<unsigned>(candidates.size()),
-                         std::memory_order_relaxed);
-  pt.completed_steps.store(0, std::memory_order_relaxed);
+  pt.start_phase(evolution_phase::refinement,
+                 static_cast<unsigned>(candidates.size()));
 
   const auto threads(std::min(candidates.size(), hardware_threads()));
 
@@ -647,7 +651,7 @@ summary<typename evolution<E>::individual_t,
 
   while (!source.stop_requested() && !should_stop())
   {
-    pt.new_generation();
+    pt.start_phase(evolution_phase::evolution);
 
     if (shake_ && shake_(sum_.generation) == evaluation_context::changed)
     {

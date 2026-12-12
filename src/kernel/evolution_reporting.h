@@ -18,6 +18,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <string>
 
 namespace ultra
@@ -52,6 +53,16 @@ struct evolution_snapshot
   std::chrono::milliseconds elapsed;
   F fitness;
 };  // struct evolution_snapshot
+
+/// Receives progress notifications from `evolution::run()`.
+///
+/// Notifications are delivered synchronously by the thread executing `run()`.
+/// Multiple fitness improvements between observations may result in a single
+/// `progress_event::new_best` notification.
+///
+/// \see on_new_best_callback_t for observing every accepted improvement.
+template<Fitness F> using reporter_callback_t =
+  std::function<void(const evolution_snapshot<F> &)>;
 
 }  // namespace ultra
 
