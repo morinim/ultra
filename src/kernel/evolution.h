@@ -110,6 +110,9 @@ public:
   [[nodiscard]] bool is_valid() const;
 
 private:
+  static constexpr std::chrono::milliseconds poll_interval {50};
+  static constexpr std::chrono::seconds report_interval {2};
+
   // ---- Private methods ----
   template<Population P> [[nodiscard]] bool perform_refinement(
     P &, internal::progress_tracker &);

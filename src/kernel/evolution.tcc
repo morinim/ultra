@@ -513,7 +513,7 @@ bool evolution<E>::perform_refinement(P &ref_pop,
 
   if (reporter_)
   {
-    while (!tasks.wait_for(std::chrono::milliseconds(10)))
+    while (!tasks.wait_for(poll_interval))
       report_progress();
 
     report_progress();
@@ -574,8 +574,6 @@ summary<typename evolution<E>::individual_t,
     throw std::logic_error("Parameters still contain auto-tune values. "
                            "Call parameters::init() (or use src::search) "
                            "before evolution::run().");
-
-  using namespace std::chrono_literals;
 
   std::stop_source source;
 
@@ -664,9 +662,10 @@ summary<typename evolution<E>::individual_t,
 
     ultraDEBUG("Tasks running");
 
-    while (!tasks.wait_for(10ms))
+    while (!tasks.wait_for(poll_interval))
     {
-      if (reporter_ && pt.from_last_msg.elapsed() > 2s && !report_if_better())
+      if (reporter_ && pt.from_last_msg.elapsed() > report_interval
+          && !report_if_better())
         report(progress_event::status, pt, progress_best);
 
       if (!source.stop_requested() && stop_condition()) [[unlikely]]
