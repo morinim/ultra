@@ -52,35 +52,36 @@ public:
 TEST_SUITE("EVOLUTION")
 {
 
-TEST_CASE("Reporter configuration and snapshot ownership")
+TEST_CASE_FIXTURE(fixture1, "Reporter configuration and snapshot ownership")
 {
   using namespace ultra;
 
+  prob.params.evolution.generations = 1;
+  test_evaluator<gp::individual> eva(test_evaluator_type::realistic);
   std::vector<evolution_snapshot<double>> snapshots;
-  unsigned replacements(0);
   {
-    evolution_reporter<double> reporter;
-    CHECK(!reporter);
-    reporter({});
+    evolution evo(prob, eva);
+    evo.tag("iris").reporter([](const auto &) { FAIL("Replaced reporter"); });
 
-    reporter.tag("iris");
-    reporter.callback([&](const auto &s) { snapshots.push_back(s); });
-    CHECK(static_cast<bool>(reporter));
-    reporter({});
-    reporter.tag("wine");
-    reporter({});
+    SUBCASE("Replacing the reporter preserves the tag")
+    {
+      evo.reporter([&](const auto &s) { snapshots.push_back(s); });
+    }
 
-    reporter.callback([&](const auto &) { ++replacements; });
-    reporter({});
-    reporter.callback({});
-    CHECK(!reporter);
-    reporter({});
+    SUBCASE("Clearing the reporter disables notifications")
+    {
+      evo.reporter({});
+      CHECK(evo.run<std_es>().generation == 1);
+      return;
+    }
+
+    evo.run<std_es>();
+    evo.tag("wine");
   }
 
-  REQUIRE(snapshots.size() == 2);
-  CHECK(snapshots[0].tag == "iris");
-  CHECK(snapshots[1].tag == "wine");
-  CHECK(replacements == 1);
+  REQUIRE(!snapshots.empty());
+  for (const auto &s : snapshots)
+    CHECK(s.tag == "iris");
 }
 
 TEST_CASE("task_group")

@@ -96,7 +96,8 @@ struct numerical_refinement_backend
     const auto base(eval(ind));
 
     search de_search(de_prob, de_eva);
-    de_search.messages(params.messages);
+    if (!params.messages)
+      de_search.reporter({});
     const auto res(de_search.run());
 
     if (!res.runs() || res.best_measurements().fitness <= base)

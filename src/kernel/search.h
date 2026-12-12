@@ -18,12 +18,12 @@
 #include "kernel/model_measurements.h"
 #include "kernel/problem.h"
 #include "kernel/search_log.h"
+#include "kernel/search_reporting.h"
 #include "kernel/search_stats.h"
 #include "kernel/validation_strategy.h"
 
 #include <algorithm>
 #include <fstream>
-#include <format>
 #include <memory>
 #include <string>
 #include <stop_token>
@@ -70,7 +70,7 @@ public:
   basic_search &refinement(refinement_callback_t);
   basic_search &on_training_new_best(on_training_new_best_callback_t);
 
-  basic_search &messages(bool) noexcept;
+  basic_search &reporter(search_reporter<fitness_t>);
   basic_search &tag(const std::string &);
   basic_search &stop_source(std::stop_source);
   basic_search &user_stop(user_stop_callback_t);
@@ -84,9 +84,6 @@ public:
 
 protected:
   // ---- Template methods ----
-  virtual void after_evolution(
-    unsigned, const std::vector<model_measurements<fitness_t>> &);
-
   [[nodiscard]] virtual model_measurements<fitness_t> calculate_metrics(
     const individual_t &) const;
 
@@ -115,7 +112,7 @@ private:
   mutable search_log *search_log_ {nullptr};
   std::stop_source stop_source_ {std::nostopstate};
   std::string tag_ {};
-  bool emit_messages_ {true};
+  search_reporter<fitness_t> reporter_ {console_reporter{}};
 };  // class basic_search
 
 

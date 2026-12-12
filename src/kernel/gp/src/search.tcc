@@ -294,10 +294,14 @@ search<P> &search<P>::logger(search_log &sl)
   return *this;
 }
 
+///
+/// Sets the observer for evolution progress and run results.
+/// Passing `{}` disables both kinds of notification.
+///
 template<Individual P>
-search<P> &search<P>::messages(bool m) noexcept
+search<P> &search<P>::reporter(search_reporter<fitness_t> r)
 {
-  std::visit([&](auto &s) { s.messages(m); }, engine_);
+  std::visit([&](auto &s) { s.reporter(std::move(r)); }, engine_);
   return *this;
 }
 

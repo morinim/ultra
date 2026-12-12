@@ -102,7 +102,7 @@ public:
   // ---- Hooks ----
   search &after_generation(after_generation_callback_t);
   search &logger(search_log &);
-  search &messages(bool) noexcept;
+  search &reporter(search_reporter<fitness_t>);
   search &on_training_new_best(on_training_new_best_callback_t);
   template<class F> search &refinement(F &&);
   search &stop_source(std::stop_source);

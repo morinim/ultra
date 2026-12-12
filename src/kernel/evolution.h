@@ -14,6 +14,7 @@
 #define      ULTRA_EVOLUTION_H
 
 #include "kernel/console_reporter.h"
+#include "kernel/evolution_callbacks.h"
 #include "kernel/evolution_reporting.h"
 #include "kernel/evolution_strategy.h"
 #include "kernel/layered_population.h"
@@ -25,6 +26,7 @@
 
 #include <atomic>
 #include <future>
+#include <string>
 #include <vector>
 
 namespace ultra
@@ -137,7 +139,8 @@ private:
   mutable search_log *search_log_ {nullptr};
   std::stop_source external_stop_source_ {std::nostopstate};
 
-  evolution_reporter<fitness_t> reporter_ {console_reporter{}};
+  std::string tag_ {};
+  reporter_callback_t reporter_ {console_reporter{}};
 };
 
 #include "kernel/evolution.tcc"

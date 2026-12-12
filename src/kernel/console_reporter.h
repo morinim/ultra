@@ -13,7 +13,7 @@
 #if !defined(ULTRA_CONSOLE_REPORTER_H)
 #define      ULTRA_CONSOLE_REPORTER_H
 
-#include "kernel/evolution_reporting.h"
+#include "kernel/search_reporting.h"
 #include "utility/log.h"
 #include "utility/misc.h"
 #include "utility/term.h"
@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -32,6 +33,13 @@ class console_reporter
 {
 public:
   template<Fitness F> void operator()(const evolution_snapshot<F> &) const;
+  template<Fitness F> void operator()(const search_snapshot<F> &) const;
+
+private:
+  static std::string format_tag(std::string_view tag)
+  {
+    return tag.empty() ? std::string{} : std::format("[{}] ", tag);
+  }
 };
 
 #include "kernel/console_reporter.tcc"

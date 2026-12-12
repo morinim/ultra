@@ -14,13 +14,11 @@
 #if !defined(ULTRA_EVOLUTION_REPORTING_H)
 #define      ULTRA_EVOLUTION_REPORTING_H
 
-#include "kernel/evolution_callbacks.h"
+#include "kernel/fitness.h"
 
 #include <chrono>
 #include <cstddef>
 #include <string>
-#include <string_view>
-#include <utility>
 
 namespace ultra
 {
@@ -54,50 +52,6 @@ struct evolution_snapshot
   std::chrono::milliseconds elapsed;
   F fitness;
 };  // struct evolution_snapshot
-
-///
-/// Associates an identification tag with a progress callback.
-///
-/// Each notification carries the configured tag. An empty callback
-/// disables reporting.
-///
-template<Fitness F>
-class evolution_reporter
-{
-public:
-  explicit evolution_reporter(reporter_callback_t<F> f = {})
-    : callback_(std::move(f))
-  {
-  }
-
-  void callback(reporter_callback_t<F> f)
-  {
-    callback_ = std::move(f);
-  }
-
-  void tag(std::string_view t)
-  {
-    tag_ = t;
-  }
-
-  [[nodiscard]] explicit operator bool() const noexcept
-  {
-    return static_cast<bool>(callback_);
-  }
-
-  void operator()(evolution_snapshot<F> s) const
-  {
-    if (callback_)
-    {
-      s.tag = tag_;
-      callback_(s);
-    }
-  }
-
-private:
-  reporter_callback_t<F> callback_ {};
-  std::string tag_ {};
-};  // class evolution_reporter
 
 }  // namespace ultra
 

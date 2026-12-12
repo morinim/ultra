@@ -50,10 +50,16 @@ void basic_search<ES, E>::init()
     ultraINFO("Init continues without cache");
 }
 
+///
+/// Sets the observer for evolution progress and run results.
+/// Both snapshot types are delivered synchronously by the thread executing
+/// `run()`. Use `reporter({})` to disable both or `reporter(console_reporter{})`
+/// to restore console output.
+///
 template<template<class> class ES, Evaluator E>
-basic_search<ES, E> &basic_search<ES, E>::messages(bool m) noexcept
+basic_search<ES, E> &basic_search<ES, E>::reporter(search_reporter<fitness_t> r)
 {
-  emit_messages_ = m;
+  reporter_ = std::move(r);
   return *this;
 }
 
@@ -126,42 +132,6 @@ basic_search<ES, E> &basic_search<ES, E>::tag(const std::string &t)
 {
   tag_ = t;
   return *this;
-}
-
-///
-/// Template method of the `run` member function called at the end of each run.
-///
-/// \param[in] run current run
-/// \param[in] mm  measurements related to the best program of the current run
-///                (training set measurements and possibly validation set)
-///
-template<template<class> class ES, Evaluator E>
-void basic_search<ES, E>::after_evolution(
-  unsigned run, const std::vector<model_measurements<fitness_t>> &mm)
-{
-  Expects(mm.size());
-
-  static const std::vector<std::string> phase_names {"TRAINING", "VALIDATION"};
-
-  const std::string tags(tag_.empty() ? tag_ : "[" + tag_ + "] ");
-
-  for (std::size_t i(0); const auto &m : mm)
-  {
-    std::string accuracy;
-    if (m.accuracy)
-      accuracy = std::format("{:.6g}%", *m.accuracy * 100.0);
-
-    if (emit_messages_)
-    {
-      const auto phase(mm.size() <= phase_names.size()
-                       ? phase_names[i] : "PHASE" + std::to_string(i));
-
-      ultraPAROUT("{}Run {} {}. Fitness: {}  Accuracy: {}",
-                  tags, run, phase, internal::streamed(*m.fitness), accuracy);
-    }
-
-    ++i;
-  }
 }
 
 template<template<class> class ES, Evaluator E>
@@ -262,9 +232,8 @@ basic_search<ES, E>::run(unsigned n,
     evolution evo(prob_, eva_);
     if (search_log_)
       evo.logger(*search_log_);
-    if (!emit_messages_)
-      evo.reporter({});
-    evo.after_generation(after_generation_callback_)
+    evo.reporter(reporter_.progress)
+       .after_generation(after_generation_callback_)
        .on_new_best(on_training_new_best_callback_)
        .refinement(refinement_callback_)
        .shake_function(shake)
@@ -281,7 +250,8 @@ basic_search<ES, E>::run(unsigned n,
       if (vs_->validation_setup(r))
         metrics.push_back(calculate_metrics(prg));  // validation metrics
 
-      after_evolution(r, metrics);
+      if (reporter_.result)
+        reporter_.result({tag_, r, metrics});
 
       // Update the search statistics (possibly using the validation setup).
       stats.update(prg, metrics.back(), run_summary.elapsed);

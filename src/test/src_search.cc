@@ -13,6 +13,7 @@
 #include "kernel/de/individual.h"
 #include "kernel/gp/individual.h"
 #include "kernel/gp/primitive/real.h"
+#include "kernel/gp/src/holdout_validation.h"
 #include "kernel/gp/src/search.h"
 #include "kernel/de/numerical_refiner.h"
 #include "kernel/random.h"
@@ -60,6 +61,53 @@ private:
 TEST_SUITE("src::search")
 {
 
+TEST_CASE("Search reports evolution and measurements to the same observer")
+{
+  using namespace ultra;
+
+  random::engine().seed(73);
+  std::istringstream training("-2.0, -1.0\n0.0, 0.0\n2.0, 1.0\n4.0, 2.0\n");
+  src::problem prob(training);
+  prob.insert<real::add>();
+  prob.params.evolution.generations = 1;
+  prob.params.population.individuals = 10;
+  prob.params.population.init_subgroups = 1;
+
+  src::search s(prob);
+  unsigned phases {1};
+  SUBCASE("Training only") {}
+  SUBCASE("Training and validation")
+  {
+    s.validation_strategy<src::holdout_validation>(prob);
+    phases = 2;
+  }
+
+  unsigned results {0};
+  s.tag("test").reporter([&, completed = 0u](const auto &snapshot) mutable
+  {
+    CHECK(snapshot.tag == "test");
+    if constexpr (requires { snapshot.event; })
+    {
+      if (snapshot.event == progress_event::completed)
+        ++completed;
+    }
+    else
+    {
+      CHECK(snapshot.run == results);
+      CHECK(completed == results + 1);
+      CHECK(snapshot.measurements.size() == phases);
+      for (const auto &m : snapshot.measurements)
+        CHECK(m.fitness.has_value());
+      ++results;
+    }
+  });
+
+  CHECK(s.run(2).runs() == 2);
+  CHECK(results == 2);
+  CHECK(s.reporter({}).tag("silent").run().runs() == 1);
+  CHECK(results == 2);
+}
+
 TEST_CASE("User stops through the search facade apply to each run")
 {
   using namespace ultra;
@@ -74,7 +122,7 @@ TEST_CASE("User stops through the search facade apply to each run")
   unsigned generations {0};
   bool stop {false};
   src::search s(prob);
-  s.messages(false).after_generation([&](const auto &, const auto &)
+  s.reporter({}).after_generation([&](const auto &, const auto &)
   {
     ++generations;
     stop = true;
@@ -125,7 +173,7 @@ TEST_CASE("Common random numbers through the search facade")
     prob.params.population.init_subgroups = 1;
 
     src::search s(prob);
-    s.validation_strategy<initialisation_probe>(states).messages(false);
+    s.validation_strategy<initialisation_probe>(states).reporter({});
     CHECK(s.run(2).runs() == 2);
   }
 

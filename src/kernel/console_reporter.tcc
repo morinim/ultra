@@ -26,8 +26,7 @@ void console_reporter::operator()(const evolution_snapshot<F> &s) const
   const std::string_view str_phase(s.phase == evolution_phase::evolution
                                    ? "evolution" : "refinement");
 
-  const std::string tag(s.tag.empty() ? std::string()
-                                      : std::format("[{}] ", s.tag));
+  const auto tag(format_tag(s.tag));
 
   switch (s.event)
   {
@@ -91,6 +90,32 @@ void console_reporter::operator()(const evolution_snapshot<F> &s) const
     ultraINFO("Evolution completed at generation: {}. Elapsed time: {}",
               s.generation, lexical_cast<std::string>(s.elapsed));
     break;
+  }
+}
+
+template<Fitness F>
+void console_reporter::operator()(const search_snapshot<F> &s) const
+{
+  if (log::reporting_level > log::lPAROUT)
+    return;
+
+  const auto tag(format_tag(s.tag));
+  static constexpr std::string_view phase_names[] {
+    "TRAINING", "VALIDATION"
+  };
+
+  for (std::size_t i(0); const auto &m : s.measurements)
+  {
+    const auto phase(s.measurements.size() <= std::size(phase_names)
+                     ? std::string(phase_names[i])
+                     : "PHASE" + std::to_string(i));
+    std::string accuracy;
+    if (m.accuracy)
+      accuracy = std::format("{:.6g}%", *m.accuracy * 100.0);
+
+    ultraPAROUT("{}Run {} {}. Fitness: {}  Accuracy: {}",
+                tag, s.run, phase, internal::streamed(*m.fitness), accuracy);
+    ++i;
   }
 }
 

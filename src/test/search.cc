@@ -78,12 +78,12 @@ TEST_CASE_FIXTURE(fixture1, "Matched initial populations")
   random::engine().seed(71);
 
   search_t s1(prob, eva);
-  s1.messages(false).run(2);
+  s1.reporter({}).run(2);
 
   random::engine().discard(17);
 
   search_t s2(prob, eva);
-  s2.messages(false).run(2);
+  s2.reporter({}).run(2);
 
   REQUIRE(populations.size() == 4);
   CHECK(populations[0].size() == 10);

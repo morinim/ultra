@@ -232,6 +232,7 @@ void evolution<E>::report(progress_event e,
 
   reporter_(
   {
+    .tag = tag_,
     .event = e,
     .phase = pt.run_phase,
     .generation = sum_.generation,
@@ -276,7 +277,7 @@ evolution<E> &evolution<E>::logger(search_log &sl)
 template<Evaluator E>
 evolution<E> &evolution<E>::reporter(reporter_callback_t f)
 {
-  reporter_.callback(std::move(f));
+  reporter_ = std::move(f);
   return *this;
 }
 
@@ -299,7 +300,7 @@ evolution<E> &evolution<E>::refinement(refinement_callback_t f)
 template<Evaluator E>
 evolution<E> &evolution<E>::tag(const std::string &t)
 {
-  reporter_.tag(t);
+  tag_ = t;
   return *this;
 }
 
