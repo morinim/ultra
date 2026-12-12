@@ -149,6 +149,16 @@ scored_individual<I, F> summary<I, F>::best() const
 }
 
 ///
+/// \return the best fitness found so far
+///
+template<Individual I, Fitness F>
+F summary<I, F>::best_fitness() const
+{
+  std::lock_guard lock(mutex_);
+  return data_.best.fit;
+}
+
+///
 /// \return the generation the last improvement occurred in
 ///
 template<Individual I, Fitness F>

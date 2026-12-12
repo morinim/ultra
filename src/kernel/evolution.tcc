@@ -20,11 +20,9 @@
 namespace internal
 {
 
-enum class phase {evolution, refinement};
-
-struct print_status
+struct progress_tracker
 {
-  phase run_phase {phase::evolution};
+  evolution_phase run_phase {evolution_phase::evolution};
 
   std::atomic<unsigned> planned_steps {0};
   std::atomic<unsigned> completed_steps {0};
@@ -36,7 +34,7 @@ struct print_status
 
   void new_generation()
   {
-    run_phase = phase::evolution;
+    run_phase = evolution_phase::evolution;
     planned_steps.store(0, std::memory_order_relaxed);
     completed_steps.store(0, std::memory_order_relaxed);
   }
@@ -225,76 +223,38 @@ bool evolution<E>::stop_condition() const
   return external_stop_source_.stop_requested();
 }
 
+///
+/// Collects progress information, constructs an `evolution_snapshot`,
+/// dispatches it to the reporter, and updates notification timing where
+/// appropriate.
+///
 template<Evaluator E>
-void evolution<E>::print(message m, internal::print_status &ps) const
+void evolution<E>::report(progress_event e,
+                          internal::progress_tracker &pt,
+                          const fitness_t &f) const
 {
-  if (!emit_messages_ || log::reporting_level > log::lPAROUT)
+  if (pt.run_phase == evolution_phase::evolution)
+    pt.from_last_msg.restart();
+
+  if (!reporter_)
     return;
 
-  const std::string tags(tag_.empty() ? tag_ : "[" + tag_ + "] ");
+  const auto completed(pt.completed_steps.load(std::memory_order_relaxed));
+  const auto planned(pt.planned_steps.load(std::memory_order_relaxed));
 
-  const std::string_view str_phase(ps.run_phase == internal::phase::evolution
-                                   ? "evolution" : "refinement");
-
-  const auto elapsed(ps.from_start.elapsed());
-
-  if (m == message::summary)
+  reporter_(
   {
-    const auto fitness(internal::streamed(sum_.best().fit));
-
-    ultraPAROUT("{}{:>8}{:>8}{:>12}:{:>13}", tags,
-                lexical_cast<std::string>(elapsed), sum_.generation,
-                str_phase, fitness);
-  }
-  else  // message::status
-  {
-    std::string perc;
-
-    const auto planned(ps.planned_steps.load(std::memory_order_relaxed));
-    if (planned)
-    {
-      const auto completed(ps.completed_steps.load(std::memory_order_relaxed));
-      perc = std::to_string(std::uintmax_t(100) * completed / planned) + "%";
-    }
-
-    std::string line;
-    if (log::reporting_level == log::lPAROUT)
-    {
-      static constexpr std::string_view chrs("|/-\\");
-
-      line = std::format("{}{} {} {}",
-                         tags,
-                         chrs[elapsed.count() % chrs.size()],
-                         str_phase,
-                         perc);
-    }
-    else if (log::reporting_level <= log::lSTDOUT)
-    {
-      const auto seconds(
-        std::max(std::chrono::duration_cast<std::chrono::seconds>(elapsed),
-                 1s).count());
-
-      line = std::format("{}  gen {} {} {}",
-                         lexical_cast<std::string>(elapsed),
-                         sum_.generation,
-                         str_phase,
-                         perc);
-
-      if (sum_.generation)
-      {
-        const double gph(3600.0 * sum_.generation / seconds);
-        line += std::format("  [{}L", pop_.layers());
-        if (ps.helpers)
-          line += std::format(" x {}T", 1 + ps.helpers);
-        line += std::format(" | {0:.{1}f}gph]", gph, gph > 2.0 ? 0 : 1);
-      }
-    }
-
-    console.status_line(line);
-  }
-
-  if (ps.run_phase == internal::phase::evolution)
-    ps.from_last_msg.restart();
+    .event = e,
+    .phase = pt.run_phase,
+    .generation = sum_.generation,
+    .layers = pop_.layers(),
+    .helpers = pt.helpers,
+    .planned_steps = std::max(planned, completed),
+    .completed_steps = completed,
+    .elapsed =
+      (e == progress_event::completed) ? sum_.elapsed : pt.from_start.elapsed(),
+    .fitness = f
+  });
 }
 
 ///
@@ -315,17 +275,27 @@ evolution<E> &evolution<E>::logger(search_log &sl)
   return *this;
 }
 
+///
+/// Sets the progress reporter.
+///
+/// \param[in] f progress callback. An empty callback disables reporting
+/// \return      reference to `this` object (fluent interface)
+///
+/// By default, progress is reported through `console_reporter`.
+/// Notifications are delivered synchronously by the thread executing
+/// `run()`.
+///
 template<Evaluator E>
-evolution<E> &evolution<E>::refinement(refinement_callback_t f)
+evolution<E> &evolution<E>::reporter(reporter_callback_t f)
 {
-  refinement_callback_ = std::move(f);
+  reporter_.callback(std::move(f));
   return *this;
 }
 
 template<Evaluator E>
-evolution<E> &evolution<E>::messages(bool m) noexcept
+evolution<E> &evolution<E>::refinement(refinement_callback_t f)
 {
-  emit_messages_ = m;
+  refinement_callback_ = std::move(f);
   return *this;
 }
 
@@ -341,7 +311,7 @@ evolution<E> &evolution<E>::messages(bool m) noexcept
 template<Evaluator E>
 evolution<E> &evolution<E>::tag(const std::string &t)
 {
-  tag_ = t;
+  reporter_.tag(t);
   return *this;
 }
 
@@ -444,8 +414,9 @@ auto evolution<E>::refinement_tournament(const P &ref_pop)
 ///
 /// Performs refinement on a subset of the population.
 ///
-/// \param[in] ps console print-related data
-/// \return       `true` if at least one refinement backend invocation occurred
+/// \param[in,out] pt progress tracker
+/// \return           `true` if at least one refinement backend invocation
+///                   occurred
 ///
 /// Performs a fraction-derived number of tournament draws, then discards
 /// duplicate coordinates before refinement. Therefore each selected individual
@@ -454,7 +425,8 @@ auto evolution<E>::refinement_tournament(const P &ref_pop)
 ///
 template<Evaluator E>
 template<Population P>
-bool evolution<E>::perform_refinement(P &ref_pop, internal::print_status &ps)
+bool evolution<E>::perform_refinement(P &ref_pop,
+                                      internal::progress_tracker &pt)
 {
   if (!ref_pop.size())
     return false;
@@ -494,14 +466,14 @@ bool evolution<E>::perform_refinement(P &ref_pop, internal::print_status &ps)
     return false;
 
   // ********* Refine candidates in parallel *********
-  ps.run_phase = internal::phase::refinement;
-  ps.planned_steps.store(static_cast<unsigned>(candidates.size()),
+  pt.run_phase = evolution_phase::refinement;
+  pt.planned_steps.store(static_cast<unsigned>(candidates.size()),
                          std::memory_order_relaxed);
-  ps.completed_steps.store(0, std::memory_order_relaxed);
+  pt.completed_steps.store(0, std::memory_order_relaxed);
 
   const auto threads(std::min(candidates.size(), hardware_threads()));
 
-  ps.helpers = internal::set_evaluator_parallelism(
+  pt.helpers = internal::set_evaluator_parallelism(
     threads, pop_.problem().params.min_samples_per_eval_thread, eva_);
 
   internal::task_group tasks(threads);
@@ -522,25 +494,46 @@ bool evolution<E>::perform_refinement(P &ref_pop, internal::print_status &ps)
         if (fit)
           candidates[i].refined = scored_individual(ind, *fit);
 
-        ps.completed_steps.fetch_add(1, std::memory_order_relaxed);
-        print(message::status, ps);
+        pt.completed_steps.fetch_add(1, std::memory_order_relaxed);
       });
 
-  tasks.wait();
+  unsigned last_completed(0);
+
+  const auto report_progress([&]
+  {
+    const auto completed(
+      pt.completed_steps.load(std::memory_order_relaxed));
+
+    if (completed != last_completed)
+    {
+      report(progress_event::status, pt, sum_.best_fitness());
+      last_completed = completed;
+    }
+  });
+
+  if (reporter_)
+  {
+    while (!tasks.wait_for(std::chrono::milliseconds(10)))
+      report_progress();
+
+    report_progress();
+  }
+  else
+    tasks.wait();
 
   // Commit refinement results.
   for (const auto &result : candidates)
     if (!result.refined.empty())
     {
       if (sum_.update_if_better(result.refined))
-        print(message::summary, ps);
+        report(progress_event::new_best, pt, result.refined.fit);
 
       ref_pop[result.coord] = result.refined.ind;
     }
 
   // Restore evolution phase and population-layer parallelism.
-  ps.run_phase = internal::phase::evolution;
-  ps.helpers = internal::set_evaluator_parallelism(
+  pt.run_phase = evolution_phase::evolution;
+  pt.helpers = internal::set_evaluator_parallelism(
     pop_.layers(), pop_.problem().params.min_samples_per_eval_thread,
     eva_);
 
@@ -598,9 +591,9 @@ summary<typename evolution<E>::individual_t,
   ES<E> strategy(pop_.problem(), eva_);
 
   // Last observed best (for progress reporting).
-  scored_individual progress_best(sum_.best());
+  auto progress_best(sum_.best_fitness());
 
-  internal::print_status ps;
+  internal::progress_tracker pt;
   internal::refinement_schedule ref_sched(params.refinement);
 
   // Asynchronous population update: each newly generated offspring can replace
@@ -617,23 +610,23 @@ summary<typename evolution<E>::individual_t,
       // individuals in this subpopulation.
       auto cycles(subpop_it->safe_size());
 
-      ps.planned_steps.fetch_add(cycles, std::memory_order_relaxed);
+      pt.planned_steps.fetch_add(cycles, std::memory_order_relaxed);
 
       while (cycles--)
         if (!stop_token.stop_requested())
         {
           evolve();
-          ps.completed_steps.fetch_add(1, std::memory_order_relaxed);
+          pt.completed_steps.fetch_add(1, std::memory_order_relaxed);
         }
     });
 
-  const auto print_and_update_if_better(
-    [&](auto candidate)
+  const auto report_if_better(
+    [&]()
     {
-      if (progress_best < candidate)
+      if (const auto candidate(sum_.best_fitness()); progress_best < candidate)
       {
         progress_best = candidate;
-        print(message::summary, ps);
+        report(progress_event::new_best, pt, progress_best);
         return true;
       }
 
@@ -647,7 +640,7 @@ summary<typename evolution<E>::individual_t,
 
   while (!source.stop_requested() && !stop_condition())
   {
-    ps.new_generation();
+    pt.new_generation();
 
     if (shake_ && shake_(sum_.generation) == evaluation_context::changed)
     {
@@ -655,12 +648,12 @@ summary<typename evolution<E>::individual_t,
 
       if (const auto best(sum_.best()); !best.empty())
       {
-        sum_.set_best_fitness(eva_(best.ind));
-        progress_best = sum_.best();
+        progress_best = eva_(best.ind);
+        sum_.set_best_fitness(progress_best);
       }
     }
 
-    ps.helpers = internal::set_evaluator_parallelism(
+    pt.helpers = internal::set_evaluator_parallelism(
       pop_.layers(), pop_.problem().params.min_samples_per_eval_thread, eva_);
 
     ultraDEBUG("Launching tasks for generation {}", sum_.generation);
@@ -673,9 +666,8 @@ summary<typename evolution<E>::individual_t,
 
     while (!tasks.wait_for(10ms))
     {
-      if (ps.from_last_msg.elapsed() > 2s
-          && !print_and_update_if_better(sum_.best()))
-        print(message::status, ps);
+      if (reporter_ && pt.from_last_msg.elapsed() > 2s && !report_if_better())
+        report(progress_event::status, pt, progress_best);
 
       if (!source.stop_requested() && stop_condition()) [[unlikely]]
       {
@@ -684,7 +676,8 @@ summary<typename evolution<E>::individual_t,
       }
     }
 
-    print_and_update_if_better(sum_.best());
+    if (reporter_)
+      report_if_better();
 
     if (source.stop_requested())
       break;
@@ -698,14 +691,14 @@ summary<typename evolution<E>::individual_t,
           bool performed(false);
 
           if (auto *ref_pop = strategy.refinement_subgroup(pop_))
-            performed = perform_refinement(*ref_pop, ps);
+            performed = perform_refinement(*ref_pop, pt);
 
           ref_sched.after_refinement_attempt(performed);
 
           // `performed` only means refinement ran. It may still have updated
           // and reported `sum_`, so refresh the local progress cache.
           if (performed)
-            progress_best = sum_.best();
+            progress_best = sum_.best_fitness();
         }
         else
           ref_sched.tick();
@@ -723,12 +716,8 @@ summary<typename evolution<E>::individual_t,
     ++sum_.generation;
   }
 
-  sum_.elapsed = ps.from_start.elapsed();
-
-  if (emit_messages_)
-    ultraINFO("Evolution completed at generation: {}. Elapsed time: {}",
-                sum_.generation,
-                lexical_cast<std::string>(ps.from_start.elapsed()));
+  sum_.elapsed = pt.from_start.elapsed();
+  report(progress_event::completed, pt, sum_.best_fitness());
 
   return sum_;
 }

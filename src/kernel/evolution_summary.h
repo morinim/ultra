@@ -13,11 +13,11 @@
 #if !defined(ULTRA_EVOLUTION_SUMMARY_H)
 #define      ULTRA_EVOLUTION_SUMMARY_H
 
-#include <chrono>
-
 #include "kernel/analyzer.h"
 #include "kernel/evolution_callbacks.h"
 #include "kernel/evolution_status.h"
+
+#include <chrono>
 
 namespace ultra
 {
@@ -48,6 +48,7 @@ public:
   // --- Concurrency aware functions ---
   bool update_if_better(scored_individual<I, F>);
   [[nodiscard]] scored_individual<I, F> best() const;
+  [[nodiscard]] F best_fitness() const;
   [[nodiscard]] unsigned last_improvement() const;
   [[nodiscard]] unsigned stagnation() const;
 

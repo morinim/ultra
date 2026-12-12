@@ -1,5 +1,6 @@
 /**
  *  \file
+ *  \brief Per-thread evolutionary state.
  *  \remark This file is part of ULTRA.
  *
  *  \copyright Copyright (C) 2024 EOS di Manlio Morini.
@@ -22,7 +23,7 @@ namespace ultra
 {
 
 ///
-/// A collection of information about the ongoing search.
+/// Tracks the best individual found by a worker and propagates improvements.
 ///
 /// \remark
 /// Every thread has its own `evolution_status`.

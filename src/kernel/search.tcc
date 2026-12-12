@@ -245,8 +245,9 @@ basic_search<ES, E>::run(unsigned n,
     evolution evo(prob_, eva_);
     if (search_log_)
       evo.logger(*search_log_);
+    if (!emit_messages_)
+      evo.reporter({});
     evo.after_generation(after_generation_callback_)
-       .messages(emit_messages_)
        .on_new_best(on_training_new_best_callback_)
        .refinement(refinement_callback_)
        .shake_function(shake)

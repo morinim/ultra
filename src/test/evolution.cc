@@ -23,8 +23,11 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <stop_token>
+#include <thread>
+#include <vector>
 
 template<ultra::Evaluator E>
 class cancellation_probe_strategy : public ultra::std_es<E>
@@ -48,6 +51,37 @@ public:
 
 TEST_SUITE("EVOLUTION")
 {
+
+TEST_CASE("Reporter configuration and snapshot ownership")
+{
+  using namespace ultra;
+
+  std::vector<evolution_snapshot<double>> snapshots;
+  unsigned replacements(0);
+  {
+    evolution_reporter<double> reporter;
+    CHECK(!reporter);
+    reporter({});
+
+    reporter.tag("iris");
+    reporter.callback([&](const auto &s) { snapshots.push_back(s); });
+    CHECK(static_cast<bool>(reporter));
+    reporter({});
+    reporter.tag("wine");
+    reporter({});
+
+    reporter.callback([&](const auto &) { ++replacements; });
+    reporter({});
+    reporter.callback({});
+    CHECK(!reporter);
+    reporter({});
+  }
+
+  REQUIRE(snapshots.size() == 2);
+  CHECK(snapshots[0].tag == "iris");
+  CHECK(snapshots[1].tag == "wine");
+  CHECK(replacements == 1);
+}
 
 TEST_CASE("task_group")
 {
@@ -104,6 +138,7 @@ TEST_CASE_FIXTURE(fixture1,
   source.request_stop();
 
   evolution evo(prob, eva);
+  evo.reporter([](const auto &) { FAIL("Unexpected progress notification"); });
   const auto sum(evo.stop_source(source).run<cancellation_probe_strategy>());
 
   CHECK(sum.generation == 0);
@@ -176,6 +211,63 @@ struct context_dependent_evaluator
 
   double fitness {1.0};
 };
+
+TEST_CASE_FIXTURE(fixture1, "Progress through evolution and refinement")
+{
+  using namespace ultra;
+
+  prob.params.population.individuals = 30;
+  prob.params.evolution.generations = 1;
+  prob.params.refinement.fraction = 1.0;
+  prob.params.refinement.stagnation_threshold = 0;
+
+  context_dependent_evaluator eva;
+  evolution evo(prob, eva);
+  evo.refinement([](auto &, const auto &, const auto &)
+                 { return std::optional<double>{2.0}; });
+
+  const auto coordinator(std::this_thread::get_id());
+  std::vector<evolution_snapshot<double>> snapshots;
+  evo.tag("iris").reporter([&](const auto &s)
+  {
+    REQUIRE(std::this_thread::get_id() == coordinator);
+    snapshots.push_back(s);
+  });
+
+  const auto sum(evo.run<std_es>());
+
+  unsigned improvements(0), completions(0);
+  bool refined(false);
+  for (const auto &s : snapshots)
+  {
+    CHECK(s.tag == "iris");
+    if (s.event == progress_event::status
+        && s.phase == evolution_phase::refinement)
+    {
+      CHECK(s.planned_steps > 0);
+      CHECK(s.completed_steps <= s.planned_steps);
+      refined = s.completed_steps == s.planned_steps;
+    }
+    else if (s.event == progress_event::new_best)
+    {
+      ++improvements;
+      CHECK(s.fitness == doctest::Approx(improvements));
+      CHECK(s.phase == (improvements == 1 ? evolution_phase::evolution
+                                          : evolution_phase::refinement));
+    }
+    else if (s.event == progress_event::completed)
+      ++completions;
+  }
+
+  CHECK(refined);
+  CHECK(improvements == 2);
+  REQUIRE(completions == 1);
+  const auto &last(snapshots.back());
+  CHECK(last.event == progress_event::completed);
+  CHECK(last.generation == sum.generation);
+  CHECK(last.elapsed == sum.elapsed);
+  CHECK(last.fitness == doctest::Approx(sum.best().fit));
+}
 
 TEST_CASE_FIXTURE(fixture1, "Shake function")
 {
@@ -254,6 +346,7 @@ TEST_CASE_FIXTURE(fixture1, "Shake function")
 
     CHECK(!best.empty());
     CHECK(best.fit == doctest::Approx(eva(best.ind)));
+    CHECK(sum.best_fitness() == doctest::Approx(best.fit));
   }
 }
 

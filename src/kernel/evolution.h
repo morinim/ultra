@@ -13,7 +13,8 @@
 #if !defined(ULTRA_EVOLUTION_H)
 #define      ULTRA_EVOLUTION_H
 
-#include "kernel/evolution_callbacks.h"
+#include "kernel/console_reporter.h"
+#include "kernel/evolution_reporting.h"
 #include "kernel/evolution_strategy.h"
 #include "kernel/layered_population.h"
 #include "kernel/refiner.h"
@@ -32,7 +33,7 @@ namespace ultra
 
 namespace internal
 {
-struct print_status;
+struct progress_tracker;
 }
 
 ///
@@ -84,6 +85,7 @@ public:
   using after_generation_callback_t =
     ultra::after_generation_callback_t<individual_t, fitness_t>;
   using refinement_callback_t = ultra::refinement_callback_t<E>;
+  using reporter_callback_t = ultra::reporter_callback_t<fitness_t>;
   using on_new_best_callback_t =
     ultra::on_new_best_callback_t<individual_t, fitness_t>;
 
@@ -98,7 +100,7 @@ public:
   evolution &after_generation(after_generation_callback_t);
   evolution &logger(search_log &);
   evolution &refinement(refinement_callback_t);
-  evolution &messages(bool) noexcept;
+  evolution &reporter(reporter_callback_t);
   evolution &on_new_best(on_new_best_callback_t);
   evolution &shake_function(shake_function_callback_t);
   evolution &stop_source(std::stop_source);
@@ -108,12 +110,11 @@ public:
   [[nodiscard]] bool is_valid() const;
 
 private:
-  enum class message {status, summary};
-
   // ---- Private methods ----
   template<Population P> [[nodiscard]] bool perform_refinement(
-    P &, internal::print_status &);
-  void print(message, internal::print_status &) const;
+    P &, internal::progress_tracker &);
+  void report(progress_event, internal::progress_tracker &,
+              const fitness_t &) const;
   template<Population P> [[nodiscard]] auto refinement_tournament(const P &);
 
   [[nodiscard]] bool stop_condition() const;
@@ -131,8 +132,8 @@ private:
 
   mutable search_log *search_log_ {nullptr};
   std::stop_source external_stop_source_ {std::nostopstate};
-  std::string tag_ {};
-  bool emit_messages_ {true};
+
+  evolution_reporter<fitness_t> reporter_ {console_reporter{}};
 };
 
 #include "kernel/evolution.tcc"

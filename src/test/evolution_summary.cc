@@ -44,6 +44,7 @@ TEST_CASE_FIXTURE(fixture1, "update_if_better")
 
   CHECK(s.best().ind == si1.ind);
   CHECK(almost_equal(s.best().fit, si1.fit));
+  CHECK(almost_equal(s.best_fitness(), si1.fit));
   CHECK(s.last_improvement() == 0);
 
   const scored_individual si2(gp::individual(prob), fitnd{2.0, 3.0});
@@ -52,6 +53,7 @@ TEST_CASE_FIXTURE(fixture1, "update_if_better")
 
   CHECK(s.best().ind == si2.ind);
   CHECK(almost_equal(s.best().fit, si2.fit));
+  CHECK(almost_equal(s.best_fitness(), si2.fit));
   CHECK(s.last_improvement() == 2);
 }
 
