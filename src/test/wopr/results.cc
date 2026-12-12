@@ -14,6 +14,7 @@
 #include "wopr/html_report.h"
 #include "wopr/html_shell.h"
 #include "wopr/results.h"
+#include "utility/log.h"
 
 #include "tinyxml2/tinyxml2.h"
 
@@ -118,7 +119,10 @@ TEST_CASE("Failed dataset searches publish their error")
   rs::run::options options;
   options.collection.push_back({.dataset = "missing-wopr-dataset/data.csv",
                                 .activity = activity});
+  options.collection.push_back({.dataset = "missing-wopr-dataset/other.csv"});
+  const auto level(ultra::log::reporting_level);
   CHECK_FALSE(rs::run::start(std::move(options)));
+  CHECK(ultra::log::reporting_level == level);
   const auto status(activity->status());
   CHECK(status.state == rs::task_state::failed);
   CHECK_FALSE(status.error.empty());

@@ -18,15 +18,15 @@
 #define      ULTRA_CONSOLE_REPORTER_TCC
 
 template<Fitness F>
-std::string console_reporter::status_line(const evolution_snapshot<F> &s,
-                                          std::string_view phase)
+std::string console_reporter::status_line(const evolution_snapshot<F> &s) const
 {
+  const auto phase(phase_name(s.phase));
   std::string perc;
   if (s.planned_steps)
     perc = std::to_string(std::uintmax_t(100) * s.completed_steps
                           / s.planned_steps) + "%";
 
-  if (log::reporting_level == log::lPAROUT)
+  if (mode_ == mode::compact)
   {
     static constexpr std::string_view chrs("|/-\\");
     return std::format("{}{} {} {}", format_tag(s.tag),
@@ -67,13 +67,10 @@ void console_reporter::operator()(const evolution_snapshot<F> &s) const
   if (log::reporting_level > log::lPAROUT)
     return;
 
-  const std::string_view str_phase(s.phase == evolution_phase::evolution
-                                   ? "evolution" : "refinement");
-
   switch (s.event)
   {
   case progress_event::status:
-    console.status_line(status_line(s, str_phase));
+    console.status_line(status_line(s));
     break;
 
   case progress_event::new_best:
@@ -83,7 +80,7 @@ void console_reporter::operator()(const evolution_snapshot<F> &s) const
 
     ultraPAROUT("{}{:>8}{:>8}{:>12}:{:>13}", tag,
                 lexical_cast<std::string>(s.elapsed), s.generation,
-                str_phase, fitness);
+                phase_name(s.phase), fitness);
     break;
   }
 

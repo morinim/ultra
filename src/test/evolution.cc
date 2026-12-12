@@ -52,6 +52,28 @@ public:
 TEST_SUITE("EVOLUTION")
 {
 
+TEST_CASE("Console status formatting is independent of verbosity")
+{
+  using namespace ultra;
+
+  evolution_snapshot<double> s {};
+  s.tag = "iris";
+  s.phase = evolution_phase::refinement;
+  s.generation = 3;
+  s.planned_steps = 4;
+  s.completed_steps = 1;
+
+  const console_reporter standard;
+  const console_reporter compact(console_reporter::mode::compact);
+  revert_on_scope_exit restore(log::reporting_level);
+  for (const auto level : {log::lINFO, log::lPAROUT})
+  {
+    log::reporting_level = level;
+    CHECK(standard.status_line(s).contains("gen 3 refinement 25%"));
+    CHECK(compact.status_line(s) == "[iris] | refinement 25%");
+  }
+}
+
 TEST_CASE_FIXTURE(fixture1, "Reporter configuration and snapshot ownership")
 {
   using namespace ultra;

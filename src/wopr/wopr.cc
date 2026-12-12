@@ -13,6 +13,7 @@
 #include "command_line.h"
 #include "monitor.h"
 #include "results.h"
+#include "utility/log.h"
 
 #include <cstdlib>
 #include <exception>
@@ -38,6 +39,9 @@ using namespace ultra::wopr;
 
 [[nodiscard]] int execute(rs::run::options options)
 {
+  if (options.collection.size() > 1)
+    ultra::log::reporting_level = ultra::log::lPAROUT;
+
   return rs::run::start(std::move(options)) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 

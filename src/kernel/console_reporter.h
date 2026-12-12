@@ -34,25 +34,36 @@ namespace ultra
 ///
 /// Serves as the default observer for `evolution` and `basic_search`.
 /// The global `log::reporting_level` controls which messages appear.
-/// At `log::lPAROUT`, the status line uses a compact format and includes
-/// the snapshot tag, when present, to distinguish concurrent searches.
+/// Compact mode includes the snapshot tag, when present, to distinguish
+/// concurrent searches independently of the logging threshold.
 ///
 class console_reporter
 {
 public:
+  enum class mode {standard, compact};
+
+  explicit console_reporter(mode m = mode::standard) : mode_(m) {}
+
+  /// Formats a progress update without writing to the console.
+  template<Fitness F>
+  [[nodiscard]] std::string status_line(const evolution_snapshot<F> &) const;
+
   template<Fitness F> void operator()(const evolution_snapshot<F> &) const;
 
   template<Fitness F> void operator()(const search_snapshot<F> &) const;
 
 private:
-  template<Fitness F>
-  [[nodiscard]] static std::string status_line(const evolution_snapshot<F> &,
-                                               std::string_view);
+  [[nodiscard]] static std::string_view phase_name(evolution_phase phase)
+  {
+    return phase == evolution_phase::evolution ? "evolution" : "refinement";
+  }
 
   [[nodiscard]] static std::string format_tag(std::string_view tag)
   {
     return tag.empty() ? std::string{} : std::format("[{}] ", tag);
   }
+
+  mode mode_;
 };
 
 #include "kernel/console_reporter.tcc"

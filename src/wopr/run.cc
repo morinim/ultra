@@ -14,11 +14,11 @@
 
 #include "html_report.h"
 
+#include "kernel/console_reporter.h"
 #include "kernel/individual_format.h"
 #include "kernel/search_log.h"
 #include "kernel/gp/src/search.h"
 #include "utility/assert.h"
-#include "utility/log.h"
 #include "utility/misc.h"
 #include "utility/thread_pool.h"
 
@@ -175,7 +175,8 @@ void run_live_report_worker(std::stop_token stoken,
     s.logger(sl).stop_source(source);
 
     if (multiple_tests)
-      s.tag(dataset.stem().string());
+      s.tag(dataset.stem().string())
+       .reporter(console_reporter{console_reporter::mode::compact});
 
     const auto stats(s.run(test.conf.runs, test.conf.threshold));
     test.activity->set(source.stop_requested() ? rs::task_state::cancelled
@@ -204,9 +205,6 @@ bool rs::run::start(options options)
 
   std::stop_source source;
   const bool multiple_tests(options.collection.size() > 1);
-
-  if (multiple_tests)
-    ultra::log::reporting_level = ultra::log::lPAROUT;
 
   const auto thread_limit(options.threads ? options.threads
                                           : hardware_threads());
