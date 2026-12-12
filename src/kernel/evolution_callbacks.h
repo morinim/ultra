@@ -59,6 +59,7 @@ template<Fitness F> using reporter_callback_t =
   std::function<void (const evolution_snapshot<F> &)>;
 
 using shake_function_callback_t = std::function<evaluation_context(unsigned)>;
+using user_stop_callback_t = std::function<bool()>;
 
 }  // namespace ultra
 

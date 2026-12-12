@@ -70,7 +70,7 @@ struct progress_tracker;
 /// - per-generation callbacks;
 /// - shake functions;
 /// - logging facilities;
-/// - external stop sources.
+/// - user stop predicates and external stop sources.
 ///
 /// \see layered_population
 /// \see evolution_strategy
@@ -105,6 +105,7 @@ public:
   evolution &shake_function(shake_function_callback_t);
   evolution &stop_source(std::stop_source);
   evolution &tag(const std::string &);
+  evolution &user_stop(user_stop_callback_t);
 
   // ---- Misc ----
   [[nodiscard]] bool is_valid() const;
@@ -120,7 +121,7 @@ private:
               const fitness_t &) const;
   template<Population P> [[nodiscard]] auto refinement_tournament(const P &);
 
-  [[nodiscard]] bool stop_condition() const;
+  [[nodiscard]] bool should_stop() const;
 
   // ---- Data members ----
   layered_population<individual_t> pop_;
@@ -132,6 +133,7 @@ private:
 
   after_generation_callback_t after_generation_callback_ {};
   refinement_callback_t refinement_callback_ {};
+  user_stop_callback_t user_stop_callback_ {[] { return console.user_stop(); }};
 
   mutable search_log *search_log_ {nullptr};
   std::stop_source external_stop_source_ {std::nostopstate};

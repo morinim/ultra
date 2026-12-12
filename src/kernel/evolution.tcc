@@ -198,29 +198,17 @@ evolution<E>::evolution(const problem &prob, E &eva) : pop_(prob), eva_(eva)
 }
 
 ///
-/// Check whether the evolution should stop.
-///
-/// \return `true` if the evolution must terminate
-///
-/// Evaluates all termination conditions, including:
-/// - planned generation limit;
-/// - user interrupt;
-/// - external stop requests.
+/// Checks whether the generation limit has been reached or the user has
+/// requested a stop. The run loop handles external cancellation separately.
 ///
 template<Evaluator E>
-bool evolution<E>::stop_condition() const
+bool evolution<E>::should_stop() const
 {
   const auto planned_generations(pop_.problem().params.evolution.generations);
   Expects(planned_generations);
 
-  // Check the number of generations.
-  if (sum_.generation >= planned_generations)
-    return true;
-
-  if (console.user_stop())
-    return true;
-
-  return external_stop_source_.stop_requested();
+  return sum_.generation >= planned_generations
+         || (user_stop_callback_ && user_stop_callback_());
 }
 
 ///
@@ -365,6 +353,23 @@ template<Evaluator E>
 evolution<E> &evolution<E>::stop_source(std::stop_source ss)
 {
   external_stop_source_ = ss;
+  return *this;
+}
+
+///
+/// Sets the predicate for stopping the current evolution.
+///
+/// \param[in] f predicate returning `true` to stop, or empty to disable polling
+/// \return      a reference to *this* object (fluent interface)
+///
+/// The thread executing `run()` polls the predicate before each generation
+/// and while waiting for evolution tasks. The default checks for the '.'
+/// key. A user stop leaves the external stop source unchanged.
+///
+template<Evaluator E>
+evolution<E> &evolution<E>::user_stop(user_stop_callback_t f)
+{
+  user_stop_callback_ = std::move(f);
   return *this;
 }
 
@@ -636,7 +641,7 @@ summary<typename evolution<E>::individual_t,
 
   internal::task_group tasks(strategy.max_parallelism(pop_));
 
-  while (!source.stop_requested() && !stop_condition())
+  while (!source.stop_requested() && !should_stop())
   {
     pt.new_generation();
 
@@ -668,7 +673,7 @@ summary<typename evolution<E>::individual_t,
           && !report_if_better())
         report(progress_event::status, pt, progress_best);
 
-      if (!source.stop_requested() && stop_condition()) [[unlikely]]
+      if (!source.stop_requested() && should_stop()) [[unlikely]]
       {
         source.request_stop();
         ultraDEBUG("Sending closing message to tasks");

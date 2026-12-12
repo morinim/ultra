@@ -146,6 +146,32 @@ TEST_CASE_FIXTURE(fixture1,
   CHECK(strategy::initialisations == 0);
 }
 
+TEST_CASE_FIXTURE(fixture1, "User stop applies only to the current evolution")
+{
+  using namespace ultra;
+
+  prob.params.evolution.generations = 2;
+  test_evaluator<gp::individual> eva(test_evaluator_type::realistic);
+  std::stop_source source;
+  bool stop {false};
+
+  evolution evo(prob, eva);
+  evo.reporter({}).stop_source(source)
+     .after_generation([&](const auto &, const auto &) { stop = true; })
+     .user_stop([&] { return stop; });
+
+  SUBCASE("A user stop leaves the external source untouched")
+  {
+    CHECK(evo.run<std_es>().generation == 1);
+    CHECK(!source.stop_requested());
+  }
+
+  SUBCASE("An empty predicate disables user stops")
+  {
+    CHECK(evo.user_stop({}).run<std_es>().generation == 2);
+  }
+}
+
 TEST_CASE_FIXTURE(fixture1, "ALPS evolution")
 {
   using namespace ultra;
