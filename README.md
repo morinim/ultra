@@ -48,8 +48,8 @@ de::search search(prob, rastrigin_func);
 
 auto res(search.run());
 
-auto solution(res.best_individual);
-auto value(res.best_measurements.fitness);
+auto solution(res.best_individual());
+auto value(res.best_measurements().fitness);
 ```
 
 Further details in the [specific tutorial][rastrigin].
@@ -205,6 +205,53 @@ As a side note, to build the global header manually, use:
 ./tools/single_include.py --src-include-dir src/ --src-include kernel/ultra.h --dst-include mysingleheaderfile.h
 ```
 (must be executed from the main directory of the repository)
+
+
+## TRYING WITH DOCKER
+
+To experiment with ULTRA without setting up a C++23 toolchain locally, build
+and launch the playground image (based on Ubuntu 26.04 LTS) from the repository
+root:
+
+```shell
+docker build -t ultra .
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" ultra
+```
+
+(Once published, `ghcr.io/morinim/ultra` can also be used directly instead of
+building locally.)
+
+On Linux, `--user` lets the container write to the mounted directory as your
+host account. With rootless Docker, use `--user 0:0` for the same mapping.
+
+Inside the container, `ultra.h`, `libultra.a`, `wopr`, sample datasets (`/opt/ultra/data`), and pre-built examples (`/opt/ultra/examples`) are ready to use:
+
+```shell
+/opt/ultra/examples/rastrigin
+wopr --help
+g++ -std=c++23 -O2 my_experiment.cc -lultra -lpthread -o my_experiment
+```
+
+WOPR writes its results beside the input dataset. Copy a bundled dataset into a
+writable directory under `/work` to try it.
+
+```shell
+demo_dir=$(mktemp -d /work/wopr-demo.XXXXXX)
+cp "$ULTRA_DATA/iris.csv" "$demo_dir/"
+wopr run --runs 1 --generations 20 --threads 1 "$demo_dir/iris.csv"
+```
+
+Run dataset-backed examples from `$ULTRA_EXAMPLES` so they can find their CSV
+files.
+
+```shell
+(cd "$ULTRA_EXAMPLES" && ./sonar)
+```
+
+Alternative build targets are also available:
+
+- `docker build --target wopr -t ultra-wopr .` for a minimal `wopr`-only CLI image
+- `docker build --target test .` to run the full `ctest` suite in a container
 
 
 ## LICENSE

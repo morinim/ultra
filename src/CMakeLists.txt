@@ -45,17 +45,24 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(ULTRA_BUILD_EXAMPLES "Build ULTRA examples" ON)
+option(ULTRA_BUILD_TESTS "Build ULTRA test suite" ON)
+
 # Recurse into the following subdirectories (this does not actually cause
 # another cmake executable to run. The same process will walk through the
 # project's entire directory structure).
 add_subdirectory(third_party/tinyxml2)
 add_subdirectory(third_party/echarts)
 add_subdirectory(kernel)
-add_subdirectory(examples)
+if (ULTRA_BUILD_EXAMPLES)
+  add_subdirectory(examples)
+endif()
 
 add_subdirectory(wopr)
 
-add_subdirectory(test)
+if (ULTRA_BUILD_TESTS)
+  add_subdirectory(test)
+endif()
 
 # Packaging
 set(CPACK_GENERATOR "TXZ")

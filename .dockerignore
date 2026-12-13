@@ -1,0 +1,15 @@
+.git
+.github
+.agents
+build/
+tmp/
+doc/
+misc/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+__pycache__/
+*.py[cod]
+*~
+.dir-locals*.el
