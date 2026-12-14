@@ -1,7 +1,7 @@
 name: Docker
 
 concurrency:
-  group: ${{github.workflow}}-${{github.ref}}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 on:
@@ -38,25 +38,27 @@ jobs:
   verify:
     name: Build, test, and smoke-test
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v6
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Run CTest inside container (test target)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: test
+          no-cache-filters: test
           push: false
           load: false
           cache-from: type=gha,scope=docker-test
           cache-to: type=gha,scope=docker-test,mode=max
 
       - name: Build wopr target
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: wopr
@@ -78,7 +80,7 @@ jobs:
           '
 
       - name: Build playground target
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: playground
@@ -118,10 +120,11 @@ jobs:
           check_stop ultra:ci wopr
 
   publish:
-    name: Publish ${{matrix.target}} image
+    name: Publish ${{ matrix.target }} image
     needs: verify
-    if: ${{github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))}}
+    if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     permissions:
       contents: read
       packages: write
@@ -139,54 +142,54 @@ jobs:
 
       - name: Extract Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{github.repository}}
+          images: ghcr.io/${{ github.repository }}
           flavor: |
             latest=false
-            suffix=${{matrix.suffix}}
+            suffix=${{ matrix.suffix }}
           tags: |
             type=ref,event=branch
             type=semver,pattern={{version}}
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Set up QEMU
-        if: ${{steps.meta.outputs.tags != ''}}
-        uses: docker/setup-qemu-action@v3
+        if: ${{ steps.meta.outputs.tags != '' }}
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        if: ${{steps.meta.outputs.tags != ''}}
-        uses: docker/setup-buildx-action@v3
+        if: ${{ steps.meta.outputs.tags != '' }}
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to GitHub Container Registry
-        if: ${{steps.meta.outputs.tags != ''}}
-        uses: docker/login-action@v3
+        if: ${{ steps.meta.outputs.tags != '' }}
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
-          username: ${{github.actor}}
-          password: ${{secrets.GITHUB_TOKEN}}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push multi-arch image
-        if: ${{steps.meta.outputs.tags != ''}}
-        uses: docker/build-push-action@v6
+        if: ${{ steps.meta.outputs.tags != '' }}
+        uses: docker/build-push-action@v7
         with:
           context: .
-          target: ${{matrix.target}}
+          target: ${{ matrix.target }}
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{steps.meta.outputs.tags}}
-          labels: ${{steps.meta.outputs.labels}}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: |
             type=gha,scope=docker-test
-            type=gha,scope=docker-${{matrix.target}}
-          cache-to: type=gha,scope=docker-${{matrix.target}},mode=max
+            type=gha,scope=docker-${{ matrix.target }}
+          cache-to: type=gha,scope=docker-${{ matrix.target }},mode=max
 
       # New personal-account GHCR packages default to Private; set visibility to
       # Public in GitHub Package settings after the first publish so anonymous pulls pass.
-      - name: Verify the public playground image
-        if: ${{matrix.target == 'playground' && github.ref == 'refs/heads/main'}}
+      - name: Verify the public ${{ matrix.target }} image
+        if: ${{ github.ref == 'refs/heads/main' }}
         env:
-          IMAGE: ghcr.io/${{github.repository}}:latest
+          IMAGE: ghcr.io/${{ github.repository }}:latest${{ matrix.suffix }}
         run: |
           docker logout ghcr.io
           if ! docker pull "${IMAGE,,}"; then

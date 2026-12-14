@@ -37,15 +37,19 @@ RUN cmake -DULTRA_BUILD_EXAMPLES=ON -B build src \
  && rm -rf /opt/ultra/examples/CMakeFiles /opt/ultra/examples/cmake_install.cmake
 
 
-FROM builder AS test
+FROM builder AS test-build
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gjs \
  && rm -rf /var/lib/apt/lists/*
 
 RUN cmake -DULTRA_BUILD_TESTS=ON -B build src \
- && cmake --build build \
- && ctest --test-dir build/test --output-on-failure
+ && cmake --build build
+
+
+FROM test-build AS test
+
+RUN ctest --test-dir build/test --no-tests=error --output-on-failure
 
 
 FROM ubuntu:26.04 AS runtime

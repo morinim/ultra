@@ -255,7 +255,7 @@ files.
 Alternative build targets are also available:
 
 - `docker build --target wopr -t ultra-wopr .` for a minimal `wopr`-only CLI image
-- `docker build --target test .` to run the full `ctest` suite in a container
+- `docker buildx build --target test --no-cache-filter test .` to run the full `ctest` suite in a container
 
 
 ## LICENSE
