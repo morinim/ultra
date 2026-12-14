@@ -2,9 +2,15 @@
 name: Doxygen GitHub Pages Deploy Action
 
 on:
-  # Runs on pushes targeting the default branch
   push:
     branches: ["main"]
+    paths:
+      - 'doc/doxygen/**'
+      - 'src/kernel/**'
+      - 'src/examples/**'
+      - 'src/utility/**/*.h'
+      - 'src/utility/**/*.tcc'
+      - '.github/workflows/doxygen.yml'
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
@@ -33,16 +39,10 @@ jobs:
         working-directory: ./doc/doxygen/
         run: doxygen ultra
 
-      - name: Archive documentation
-        run: tar --dereference --hard-dereference --directory doc/doxygen/html -cvf "$RUNNER_TEMP/artifact.tar" .
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
+      - name: Upload documentation
+        uses: actions/upload-pages-artifact@v5
         with:
-          name: github-pages
-          path: ${{ runner.temp }}/artifact.tar
-          retention-days: 1
-          if-no-files-found: error
+          path: doc/doxygen/html
 
       - name: Deploy to GitHub Pages
         id: deployment

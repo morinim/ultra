@@ -3,7 +3,7 @@
 
 ![C++23](https://img.shields.io/badge/c%2B%2B-23-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-cross--platform-lightgrey)
-[![Build and test all platforms](https://github.com/morinim/ultra/actions/workflows/build_release.yml/badge.svg)][build_status]
+[![Build and test](https://github.com/morinim/ultra/actions/workflows/build_release.yml/badge.svg)][build_status]
 [![Docker](https://github.com/morinim/ultra/actions/workflows/docker.yml/badge.svg)][docker_status]
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/8725/badge)][best_practices]
 [![License](https://img.shields.io/badge/license-MPLv2-blue.svg)][mpl2]
