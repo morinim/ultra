@@ -308,6 +308,11 @@ public:
   [[nodiscard]] hash_t final() noexcept;
 
 private:
+  [[nodiscard]] std::size_t tail_size() const noexcept
+  {
+    return total_len_ % tail_.size();
+  }
+
   template<std::size_t N>
   void write_impl(std::span<const std::byte, N>) noexcept;
 
@@ -316,7 +321,6 @@ private:
   alignas(std::uint64_t)
   std::array<std::byte, internal::murmurhash3_block_size> tail_;
 
-  std::size_t tail_size_ {0};
   std::size_t total_len_ {0};
 };  // class murmurhash3_sink
 
@@ -364,14 +368,15 @@ inline void murmurhash3_sink::write_impl(
   if (bytes.empty())  [[unlikely]]
     return;
 
-  total_len_ += bytes.size();
+  // Measure the buffered tail before counting the incoming bytes.
+  const auto used(tail_size());
+  const auto space(tail_.size() - used);
 
-  const auto space(internal::murmurhash3_block_size - tail_size_);
+  total_len_ += bytes.size();
 
   if (bytes.size() < space)
   {
-    std::memcpy(tail_.data() + tail_size_, bytes.data(), bytes.size());
-    tail_size_ += bytes.size();
+    std::memcpy(tail_.data() + used, bytes.data(), bytes.size());
     return;
   }
 
@@ -379,11 +384,10 @@ inline void murmurhash3_sink::write_impl(
   auto len(bytes.size());
 
   // Complete the partially filled block in `tail_`.
-  if (tail_size_)
+  if (used)
   {
-    std::memcpy(tail_.data() + tail_size_, ptr, space);
+    std::memcpy(tail_.data() + used, ptr, space);
     internal::process_block(h_, tail_.data());
-    tail_size_ = 0;
     ptr += space;
     len -= space;
   }
@@ -408,10 +412,7 @@ inline void murmurhash3_sink::write_impl(
 
   // Store remaining bytes as tail.
   if (len)
-  {
     std::memcpy(tail_.data(), ptr, len);
-    tail_size_ = len;
-  }
 }
 
 ///
@@ -425,8 +426,8 @@ inline void murmurhash3_sink::write_impl(
 ///
 inline hash_t murmurhash3_sink::final() noexcept
 {
-  if (tail_size_)
-    internal::process_tail(h_, tail_.data(), tail_size_);
+  if (const auto len(tail_size()); len)
+    internal::process_tail(h_, tail_.data(), len);
   internal::finalize(h_, total_len_);
   return h_;
 }
