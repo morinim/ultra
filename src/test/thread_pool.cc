@@ -116,6 +116,8 @@ TEST_CASE("Exception")
   ultra::thread_pool pool(1);
   auto f = pool.submit([] { throw std::runtime_error{"Error"}; });
 
+  // Let the worker release the packaged task before doctest reads the exception.
+  pool.wait();
   CHECK_THROWS_AS(f.get(), std::runtime_error);
 }
 
@@ -339,6 +341,7 @@ TEST_CASE("Ensure task exception doesn't kill worker thread")
     auto throw_future(pool.submit(throw_task, 1));
     auto no_throw_future(pool.submit(regular_task, 2));
 
+    pool.wait();
     [[maybe_unused]] int dummy;
     CHECK_THROWS(dummy = throw_future.get());
     CHECK(no_throw_future.get() == 4);
