@@ -12,6 +12,8 @@ on:
     paths-ignore:
       - '**.md'
       - .gitignore
+      - 'doc/**'
+      - .github/workflows/doxygen.yml
 
   push:
     branches:
@@ -19,6 +21,8 @@ on:
     paths-ignore:
       - '**.md'
       - .gitignore
+      - 'doc/**'
+      - .github/workflows/doxygen.yml
 
   workflow_dispatch:
 
@@ -47,7 +51,7 @@ jobs:
           }
         - {
             name: "ARM Ubuntu GCC TSan",
-            build_type: "Release",
+            build_type: "RelWithDebInfo",
             os: ubuntu-24.04-arm,
             shell: bash,
             cxx: "g++-14",
@@ -61,22 +65,30 @@ jobs:
             cxx: "cl"
           }
         - {
-            name: "x64 Ubuntu CLANG Debug",
+            name: "x64 Ubuntu Clang Debug",
             build_type: "Debug",
             os: ubuntu-26.04,
             shell: bash,
             cxx: "clang++-21"
           }
         - {
-            name: "x64 Ubuntu CLANG Release",
+            name: "x64 Ubuntu Clang Release",
             build_type: "Release",
             os: ubuntu-26.04,
             shell: bash,
             cxx: "clang++-21"
           }
         - {
-            name: "x64 Ubuntu CLANG TSan",
-            build_type: "Release",
+            name: "x64 Ubuntu Clang ASan + UBSan",
+            build_type: "RelWithDebInfo",
+            os: ubuntu-26.04,
+            shell: bash,
+            cxx: "clang++-21",
+            cmake_options: "-DCMAKE_CXX_FLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all'"
+          }
+        - {
+            name: "x64 Ubuntu Clang TSan",
+            build_type: "RelWithDebInfo",
             os: ubuntu-26.04,
             shell: bash,
             cxx: "clang++-21",
@@ -98,14 +110,14 @@ jobs:
           }
         - {
             name: "x64 Ubuntu GCC TSan",
-            build_type: "Release",
+            build_type: "RelWithDebInfo",
             os: ubuntu-26.04,
             shell: bash,
             cxx: "g++-14",
             cmake_options: "-DCMAKE_CXX_FLAGS=-fsanitize=thread"
           }
         - {
-            name: "x64 Windows MINGW Release",
+            name: "x64 Windows MinGW Release",
             build_type: "Release",
             os: windows-latest,
             shell: cmd,
