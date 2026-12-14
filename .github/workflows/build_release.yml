@@ -62,21 +62,21 @@ jobs:
         - {
             name: "Intel Ubuntu CLANG Debug",
             build_type: "Debug",
-            os: ubuntu-latest,
+            os: ubuntu-26.04,
             shell: bash,
             cc: "clang-21", cxx: "clang++-21"
           }
         - {
             name: "Intel Ubuntu CLANG Release",
             build_type: "Release",
-            os: ubuntu-latest,
+            os: ubuntu-26.04,
             shell: bash,
             cc: "clang-21", cxx: "clang++-21"
           }
         - {
             name: "Intel Ubuntu CLANG TSan",
             build_type: "Release",
-            os: ubuntu-latest,
+            os: ubuntu-26.04,
             shell: bash,
             cc: "clang-21", cxx: "clang++-21",
             cmake_options: "-DCMAKE_CXX_FLAGS='-fsanitize=thread' -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=thread'"
@@ -84,21 +84,21 @@ jobs:
         - {
             name: "Intel Ubuntu GCC Debug",
             build_type: "Debug",
-            os: ubuntu-latest,
+            os: ubuntu-26.04,
             shell: bash,
             cc: "gcc-14", cxx: "g++-14"
           }
         - {
             name: "Intel Ubuntu GCC Release",
             build_type: "Release",
-            os: ubuntu-latest,
+            os: ubuntu-26.04,
             shell: bash,
             cc: "gcc-14", cxx: "g++-14"
           }
         - {
             name: "Intel Ubuntu GCC TSan",
             build_type: "Release",
-            os: ubuntu-latest,
+            os: ubuntu-26.04,
             shell: bash,
             cc: "gcc-14", cxx: "g++-14",
             cmake_options: "-DCMAKE_CXX_FLAGS='-fsanitize=thread' -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=thread'"
@@ -109,6 +109,7 @@ jobs:
             os: windows-latest,
             shell: cmd,
             generator: "MinGW Makefiles",
+            skip_tests: true,  # doctest issues with MinGW
             cc: "gcc", cxx: "g++"
           }
         - {
@@ -143,18 +144,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install Clang 21
-        if: ${{runner.os == 'Linux' && contains(matrix.config.name, 'CLANG')}}
-        shell: bash
-        run: |
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key \
-            | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
-
-          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" \
-            | sudo tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y clang-21 lld-21
-
       - name: Configure CMake
         run: cmake -DCMAKE_BUILD_TYPE=${{matrix.config.build_type}} ${{matrix.config.cmake_options || ''}} -B build/ src/
 
@@ -162,9 +151,5 @@ jobs:
         run: cmake --build build/ --parallel 4 --config ${{matrix.config.build_type}}
 
       - name: Test (ctest)
-        if: ${{!matrix.config.generator}}
-        run: ctest --test-dir build/test --parallel --output-on-failure -C ${{matrix.config.build_type}}
-
-      - name: Test (skip)
-        if: ${{matrix.config.generator == 'MinGW Makefiles'}}
-        run: echo "CTest skipped due to issues between doctest and MinGW"
+        if: ${{!matrix.config.skip_tests}}
+        run: ctest --test-dir build/test --parallel 4 --no-tests=error --output-on-failure -C ${{matrix.config.build_type}}
