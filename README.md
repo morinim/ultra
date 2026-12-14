@@ -209,20 +209,23 @@ As a side note, to build the global header manually, use:
 
 ## TRYING WITH DOCKER
 
-To experiment with ULTRA without setting up a C++23 toolchain locally, build
-and launch the playground image (based on Ubuntu 26.04 LTS) from the repository
-root:
+To try ULTRA without cloning the repository or installing a C++23 toolchain,
+launch the playground image (based on Ubuntu 26.04 LTS) from your working
+directory:
+
+```shell
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/morinim/ultra
+```
+
+On Linux, `--user` lets the container write to the mounted directory as your
+host account. With rootless Docker, use `--user 0:0` for the same mapping.
+
+To build and run the image locally, use the repository root:
 
 ```shell
 docker build -t ultra .
 docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" ultra
 ```
-
-(Once published, `ghcr.io/morinim/ultra` can also be used directly instead of
-building locally.)
-
-On Linux, `--user` lets the container write to the mounted directory as your
-host account. With rootless Docker, use `--user 0:0` for the same mapping.
 
 Inside the container, `ultra.h`, `libultra.a`, `wopr`, sample datasets (`/opt/ultra/data`), and pre-built examples (`/opt/ultra/examples`) are ready to use:
 
