@@ -26,6 +26,7 @@ jobs:
   build-test:
     name: ${{matrix.config.name}}
     runs-on: ${{matrix.config.os}}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -35,73 +36,73 @@ jobs:
             build_type: "Debug",
             os: ubuntu-24.04-arm,
             shell: bash,
-            cc: "gcc-14", cxx: "g++-14"
+            cxx: "g++-14"
           }
         - {
             name: "ARM Ubuntu GCC Release",
             build_type: "Release",
             os: ubuntu-24.04-arm,
             shell: bash,
-            cc: "gcc-14", cxx: "g++-14"
+            cxx: "g++-14"
           }
         - {
             name: "ARM Ubuntu GCC TSan",
             build_type: "Release",
             os: ubuntu-24.04-arm,
             shell: bash,
-            cc: "gcc-14", cxx: "g++-14",
-            cmake_options: "-DCMAKE_CXX_FLAGS='-fsanitize=thread' -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=thread'"
+            cxx: "g++-14",
+            cmake_options: "-DCMAKE_CXX_FLAGS=-fsanitize=thread"
           }
         - {
             name: "ARM Windows MSVC Release",
             build_type: "Release",
             os: windows-11-arm,
             shell: powershell,
-            cc: "cl", cxx: "cl"
+            cxx: "cl"
           }
         - {
             name: "Intel Ubuntu CLANG Debug",
             build_type: "Debug",
             os: ubuntu-26.04,
             shell: bash,
-            cc: "clang-21", cxx: "clang++-21"
+            cxx: "clang++-21"
           }
         - {
             name: "Intel Ubuntu CLANG Release",
             build_type: "Release",
             os: ubuntu-26.04,
             shell: bash,
-            cc: "clang-21", cxx: "clang++-21"
+            cxx: "clang++-21"
           }
         - {
             name: "Intel Ubuntu CLANG TSan",
             build_type: "Release",
             os: ubuntu-26.04,
             shell: bash,
-            cc: "clang-21", cxx: "clang++-21",
-            cmake_options: "-DCMAKE_CXX_FLAGS='-fsanitize=thread' -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=thread'"
+            cxx: "clang++-21",
+            cmake_options: "-DCMAKE_CXX_FLAGS=-fsanitize=thread"
           }
         - {
             name: "Intel Ubuntu GCC Debug",
             build_type: "Debug",
             os: ubuntu-26.04,
             shell: bash,
-            cc: "gcc-14", cxx: "g++-14"
+            cxx: "g++-14"
           }
         - {
             name: "Intel Ubuntu GCC Release",
             build_type: "Release",
             os: ubuntu-26.04,
             shell: bash,
-            cc: "gcc-14", cxx: "g++-14"
+            cxx: "g++-14"
           }
         - {
             name: "Intel Ubuntu GCC TSan",
             build_type: "Release",
             os: ubuntu-26.04,
             shell: bash,
-            cc: "gcc-14", cxx: "g++-14",
-            cmake_options: "-DCMAKE_CXX_FLAGS='-fsanitize=thread' -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=thread'"
+            cxx: "g++-14",
+            cmake_options: "-DCMAKE_CXX_FLAGS=-fsanitize=thread"
           }
         - {
             name: "Intel Windows MINGW Release",
@@ -110,26 +111,26 @@ jobs:
             shell: cmd,
             generator: "MinGW Makefiles",
             skip_tests: true,  # doctest issues with MinGW
-            cc: "gcc", cxx: "g++"
+            cxx: "g++"
           }
         - {
             name: "Intel Windows MSVC Debug",
             build_type: "Debug",
             os: windows-latest,
             shell: powershell,
-            cc: "cl", cxx: "cl"
+            cxx: "cl"
           }
         - {
             name: "Intel Windows MSVC Release",
             build_type: "Release",
             os: windows-latest,
             shell: powershell,
-            cc: "cl", cxx: "cl"
+            cxx: "cl"
           }
         #- {
         #    name: "macOS GCC ",
         #    os: macos-latest,
-        #    cc: "gcc", cxx: "g++"
+        #    cxx: "g++"
         #  }
 
     defaults:
@@ -137,7 +138,6 @@ jobs:
         shell: ${{matrix.config.shell}}
 
     env:
-      CC: ${{matrix.config.cc}}
       CXX: ${{matrix.config.cxx}}
       CMAKE_GENERATOR: ${{matrix.config.generator}}
 
