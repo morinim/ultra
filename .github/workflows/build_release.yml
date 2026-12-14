@@ -132,7 +132,8 @@ jobs:
             build_type: "Release",
             os: macos-26,
             shell: bash,
-            cxx: "g++-15"
+            cxx: "g++-15",
+            cmake_options: "-DCMAKE_CXX_FLAGS=-Wno-psabi"
           }
 
     defaults:

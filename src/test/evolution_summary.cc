@@ -95,11 +95,11 @@ TEST_CASE_FIXTURE(fixture1, "Concurrency")
   auto status1(sum.starting_status());
   auto status2(sum.starting_status());
 
-  constexpr int MAX(1000);
+  constexpr int iterations(1000);
 
   const auto work([&](bool odd)
   {
-    for (int i(1); i <= MAX; ++i)
+    for (int i(1); i <= iterations; ++i)
     {
       const auto di(static_cast<double>(i));
 
@@ -107,9 +107,9 @@ TEST_CASE_FIXTURE(fixture1, "Concurrency")
       {
         if (static_cast<bool>(i % 2) == odd)
         {
-          if (i < 8 * MAX / 10)
+          if (i < 8 * iterations / 10)
             status1.update_if_better({gp::individual(prob), di});
-          else if (i < 9 * MAX / 10)
+          else if (i < 9 * iterations / 10)
             status1.update_if_better({dummy, di});
         }
       }
@@ -127,7 +127,7 @@ TEST_CASE_FIXTURE(fixture1, "Concurrency")
   }
 
   CHECK(sum.best().ind == dummy);
-  CHECK(almost_equal(sum.best().fit, MAX - 1.0));
+  CHECK(almost_equal(sum.best().fit, iterations - 1.0));
   CHECK(sum.last_improvement() == sum.generation);
 
   const bool fit_exists(almost_equal(sum.best().fit, status1.best().fit)
