@@ -432,7 +432,7 @@ TEST_CASE_FIXTURE(fixture, "gaussian_oracle output normalisation")
   SUBCASE("Extreme finite outputs")
   {
     for (auto &ex : data)
-      ex.input[0] = label(ex) == 0 ? -1e300 : 1e300;
+      ex.input[0] = src::label(ex) == 0 ? -1e300 : 1e300;
 
     std::vector<src::classification_result> predictions;
     const src::basic_gaussian_oracle<gp::individual, true>
@@ -441,7 +441,7 @@ TEST_CASE_FIXTURE(fixture, "gaussian_oracle output normalisation")
     for (std::size_t i(0); const auto &ex : data)
     {
       const auto result(oracle.tag(ex.input));
-      CHECK(result.label == label(ex));
+      CHECK(result.label == src::label(ex));
       CHECK(result.sureness == doctest::Approx(1.0));
       CHECK(predictions[i].label == result.label);
       CHECK(predictions[i].sureness == doctest::Approx(result.sureness));
@@ -477,7 +477,7 @@ TEST_CASE_FIXTURE(fixture, "gaussian_oracle output normalisation")
   SUBCASE("Zero likelihood skips an empty class")
   {
     for (auto &ex : data)
-      if (label(ex) == 0)
+      if (src::label(ex) == 0)
         ex.input[0] = value_t{};
 
     const src::gaussian_oracle oracle(ind, data);
@@ -749,7 +749,7 @@ TEST_CASE_FIXTURE(fixture, "Perfect binary_oracle")
 
   const src::binary_oracle oracle(delphi, pr.data.selected());
   for (const auto &e : pr.data.selected())
-    CHECK(oracle.tag(e.input).label == label(e));
+    CHECK(oracle.tag(e.input).label == src::label(e));
 }
 
 TEST_CASE("Parallel oracles")
