@@ -273,6 +273,20 @@ TEST_CASE("Filtering")
   }
 }
 
+TEST_CASE("CSV header detection compares fixed-width strings")
+{
+  const std::string field(35, 'x');
+  const std::string row(field + "," + field + "\n");
+
+  std::istringstream with_header("code,label\n" + row + row);
+  CHECK(pocket_csv::sniffer(with_header).has_header
+        == pocket_csv::dialect::HAS_HEADER);
+
+  std::istringstream without_header(row + row + row);
+  CHECK(pocket_csv::sniffer(without_header).has_header
+        == pocket_csv::dialect::NO_HEADER);
+}
+
 TEST_CASE("load_csv headers")
 {
   using namespace ultra;
