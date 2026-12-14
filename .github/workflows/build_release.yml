@@ -127,11 +127,13 @@ jobs:
             shell: powershell,
             cxx: "cl"
           }
-        #- {
-        #    name: "macOS GCC ",
-        #    os: macos-latest,
-        #    cxx: "g++"
-        #  }
+        - {
+            name: "ARM macOS GCC Release",
+            build_type: "Release",
+            os: macos-26,
+            shell: bash,
+            cxx: "g++-15"
+          }
 
     defaults:
       run:
