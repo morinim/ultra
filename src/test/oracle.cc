@@ -20,6 +20,7 @@
 #include "kernel/gp/src/problem.h"
 #include "kernel/gp/src/variable.h"
 
+#include <cstdint>
 #include <cstdlib>
 #include <future>
 #include <iterator>
@@ -789,7 +790,7 @@ TEST_CASE("Parallel oracles")
   {
     src::reg_oracle oracle(ind);
 
-    int sum(0.0);
+    std::int64_t sum(0);
     for (const auto &in : d)
       if (const auto v(oracle(in.input)); has_value(v))
         sum += std::get<D_INT>(v);
@@ -803,7 +804,7 @@ TEST_CASE("Parallel oracles")
     const auto stride(
       std::max<std::size_t>(1, std::thread::hardware_concurrency()));
 
-    std::vector<std::future<int>> futures;
+    std::vector<std::future<std::int64_t>> futures;
     futures.reserve(stride);
 
     for (std::size_t i(0); i < stride; ++i)
@@ -818,7 +819,7 @@ TEST_CASE("Parallel oracles")
             const auto end(d.end());
             auto it(std::ranges::next(d.begin(), start, end));
 
-            int ps(0);
+            std::int64_t ps(0);
 
             if (it == end)
               return ps;
@@ -840,7 +841,7 @@ TEST_CASE("Parallel oracles")
           }, i));
 
     // Reduction.
-    int sum(0);
+    std::int64_t sum(0);
 
     for (auto &f : futures)
     {
