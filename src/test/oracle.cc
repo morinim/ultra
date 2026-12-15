@@ -20,11 +20,12 @@
 #include "kernel/gp/src/problem.h"
 #include "kernel/gp/src/variable.h"
 
-#include <cstdint>
+#include <array>
 #include <cstdlib>
 #include <future>
 #include <iterator>
 #include <limits>
+#include <span>
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "third_party/doctest/doctest.h"
@@ -781,79 +782,34 @@ TEST_CASE("Parallel oracles")
   prob.insert<integer::div>();
   prob.insert<integer::mul>();
 
-  std::vector<gp::individual> individuals;
-  for (std::size_t i(0); i < 200; ++i)
-    individuals.emplace_back(prob);
+  constexpr std::size_t workers(4);
+  const std::span<const src::example> rows(df);
 
-  const auto standard_sum([](const ultra::src::dataframe &d,
-                             const ultra::gp::individual &ind)
+  for (unsigned cycle(0); cycle < 200; ++cycle)
   {
-    src::reg_oracle oracle(ind);
+    const gp::individual ind(prob);
+    std::vector<value_t> predictions(rows.size());
+    std::array<std::future<void>, workers> futures;
 
-    std::int64_t sum(0);
-    for (const auto &in : d)
-      if (const auto v(oracle(in.input)); has_value(v))
-        sum += std::get<D_INT>(v);
-
-    return sum;
-  });
-
-  const auto par_reduce_sum([](const ultra::src::dataframe &d,
-                               const ultra::gp::individual &ind)
-  {
-    const auto stride(
-      std::max<std::size_t>(1, std::thread::hardware_concurrency()));
-
-    std::vector<std::future<std::int64_t>> futures;
-    futures.reserve(stride);
-
-    for (std::size_t i(0); i < stride; ++i)
-      futures.emplace_back(
-        std::async(
-          std::launch::async,
-          [&ind, &d, stride](std::size_t start)
-          {
-            // Thread-local oracle.
-            src::reg_oracle oracle(ind);
-
-            const auto end(d.end());
-            auto it(std::ranges::next(d.begin(), start, end));
-
-            std::int64_t ps(0);
-
-            if (it == end)
-              return ps;
-
-            if (const auto v(oracle(it->input)); has_value(v))
-              ps = std::get<D_INT>(v);
-
-            std::ranges::advance(it, stride, end);
-
-            while (it != end)
-            {
-              if (const auto v(oracle(it->input)); has_value(v))
-                ps += std::get<D_INT>(v);
-
-              std::ranges::advance(it, stride, end);
-            }
-
-            return ps;
-          }, i));
-
-    // Reduction.
-    std::int64_t sum(0);
+    for (std::size_t start(0); start < workers; ++start)
+      futures[start] = std::async(std::launch::async, [&, start]
+      {
+        const src::reg_oracle oracle(ind);
+        for (auto i(start); i < rows.size(); i += workers)
+          predictions[i] = oracle(rows[i].input);
+      });
 
     for (auto &f : futures)
+      f.get();
+
+    const src::reg_oracle oracle(ind);
+    for (std::size_t i(0); i < rows.size(); ++i)
     {
-      const auto ps(f.get());
-      sum += ps;
+      CAPTURE(cycle);
+      CAPTURE(i);
+      CHECK(predictions[i] == oracle(rows[i].input));
     }
-
-    return sum;
-  });
-
-  for (const auto &ind : individuals)
-    CHECK(standard_sum(df, ind) == par_reduce_sum(df, ind));
+  }
 }
 
 }  // TEST_SUITE("ORACLE")
