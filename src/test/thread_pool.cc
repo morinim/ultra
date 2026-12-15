@@ -15,11 +15,11 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "third_party/doctest/doctest.h"
 
-#include <array>
 #include <chrono>
 #include <latch>
 #include <numeric>
 #include <random>
+#include <set>
 
 using namespace std::chrono_literals;
 
@@ -49,22 +49,24 @@ TEST_CASE("Run more tasks than threads")
   std::mutex mutex;
   std::size_t result(0);
   std::set<std::thread::id> thread_ids;
+  std::latch started(THREAD_COUNT);
 
   ultra::thread_pool pool(THREAD_COUNT);
-  std::vector<std::future<void>> futures;
 
   for (std::size_t i(0); i < TASK_COUNT; ++i)
-    futures.push_back(pool.submit([&]
+    pool.execute([&, i]
     {
-      std::this_thread::sleep_for(1ms);
+      if (i < THREAD_COUNT)
+        started.arrive_and_wait();
+
       std::lock_guard<std::mutex> l(mutex);
       ++result;
       thread_ids.insert(std::this_thread::get_id());
-    }));
+    });
 
   pool.wait();
 
-  // WARNING: do not use
+  // WARNING: if using submit(), do not replace pool.wait() with
   //
   // for (auto &f : futures)
   //   f.wait();
@@ -89,24 +91,30 @@ TEST_CASE("Miscellaneous tasks")
   CHECK(fs.get() == std::string{"42"});
 }
 
-TEST_CASE("Lambdas")
+TEST_CASE("Lambdas preserve captured values")
 {
-  const unsigned TASK_COUNT(4);
-  std::vector<std::future<unsigned>> v;
+  constexpr unsigned TASK_COUNT(30);
 
   ultra::thread_pool pool(4);
+  std::vector<std::future<unsigned>> futures;
 
-  for (unsigned i(0); i < TASK_COUNT; ++i)
+  SUBCASE("Temporary lambda")
   {
-    v.push_back(pool.submit([task_num = i]
-    {
-      std::this_thread::sleep_for(1ms);
-      return task_num;
-    }));
+    for (unsigned i(0); i < TASK_COUNT; ++i)
+      futures.push_back(pool.submit([i] { return i; }));
   }
 
-  for (std::size_t i(0); i < TASK_COUNT; ++i)
-    CHECK(i == v[i].get());
+  SUBCASE("Named lambda")
+  {
+    for (unsigned i(0); i < TASK_COUNT; ++i)
+    {
+      const auto task([i] { return i; });
+      futures.push_back(pool.submit(task));
+    }
+  }
+
+  for (unsigned i(0); i < TASK_COUNT; ++i)
+    CHECK(futures[i].get() == i);
 
   CHECK(pool.queue_size() == 0);
 }
@@ -183,24 +191,6 @@ TEST_CASE("Passing a reference")
 
     CHECK(x == 4);
   }
-}
-
-TEST_CASE("Ensure input params are properly passed")
-{
-  ultra::thread_pool pool(4);
-  constexpr auto TOTAL_TASKS(30);
-
-  std::vector<std::future<int>> futures;
-
-  for (auto i(0); i < TOTAL_TASKS; ++i)
-  {
-    const auto task([index = i]() { return index; });
-
-    futures.push_back(pool.submit(task));
-  }
-
-  for (auto j(0); j < TOTAL_TASKS; ++j)
-    CHECK(j == futures[j].get());
 }
 
 TEST_CASE("Support params of different types")
@@ -329,14 +319,10 @@ TEST_CASE("Ensure task exception doesn't kill worker thread")
     throw std::logic_error("Error occurred.");
   });
 
-  const auto no_throw_no_return([&count]
-  {
-    std::this_thread::sleep_for(std::chrono::seconds(1));
-    count += 1;
-  });
+  const auto no_throw_no_return([&count] { ++count; });
 
   {
-    ultra::thread_pool pool{};
+    ultra::thread_pool pool(1);
 
     auto throw_future(pool.submit(throw_task, 1));
     auto no_throw_future(pool.submit(regular_task, 2));
@@ -357,34 +343,36 @@ TEST_CASE("Ensure task exception doesn't kill worker thread")
 TEST_CASE("Ensure work completes when one thread is running, another is "
           "finished, and a new task is submitted")
 {
-  std::atomic<std::size_t> last_thread;
+  std::latch started(1);
+  std::latch release(1);
+  std::atomic<unsigned> last_thread(0);
 
   {
-    ultra::thread_pool thread_pool(2);
+    ultra::thread_pool pool(2);
 
     // Ties up the first thread.
-    thread_pool.execute([&last_thread]
+    pool.execute([&]
     {
-      std::this_thread::sleep_for(5s);
+      started.count_down();
+      release.wait();
       last_thread = 1;
     });
 
+    started.wait();
+
     // Runs a quick job on the second thread.
-    thread_pool.execute([&last_thread]
-    {
-      std::this_thread::sleep_for(50ms);
-      last_thread = 2;
-    });
+    const auto second(pool.submit([&last_thread] { last_thread = 2; }));
 
     // Waits for the second thread to finish.
-    std::this_thread::sleep_for(1s);
+    const auto second_status(second.wait_for(2s));
 
     // Executes a quick job.
-    thread_pool.execute([&last_thread]
-    {
-      std::this_thread::sleep_for(50ms);
-      last_thread = 3;
-    });
+    const auto third(pool.submit([&last_thread] { last_thread = 3; }));
+    const auto third_status(third.wait_for(2s));
+
+    release.count_down();
+    CHECK(second_status == std::future_status::ready);
+    CHECK(third_status == std::future_status::ready);
   }
 
   CHECK(last_thread == 1);
@@ -397,8 +385,8 @@ void recursive_sequential_sum(std::atomic<int> &counter, int count,
 
   if (count > 1)
   {
-    pool.submit(recursive_sequential_sum,
-                std::ref(counter), count - 1, std::ref(pool));
+    pool.execute(recursive_sequential_sum,
+                 std::ref(counter), count - 1, std::ref(pool));
   }
 }
 
@@ -414,10 +402,7 @@ TEST_CASE("Recursive execute calls work correctly")
     pool.wait();
   }
 
-  auto expected_sum(0);
-  for (int i(0); i <= start; ++i)
-    expected_sum += i;
-
+  constexpr auto expected_sum(start * (start + 1) / 2);
   CHECK(expected_sum == counter);
 }
 
@@ -459,7 +444,7 @@ TEST_CASE("Recursive parallel sort")
   std::vector<int> data(10000);
   std::iota(data.begin(), data.end(), 0);
 
-  std::ranges::shuffle(data, std::mt19937{std::random_device{}()});
+  std::ranges::shuffle(data, std::mt19937{42});
 
   {
     ultra::thread_pool pool(4);
@@ -497,86 +482,21 @@ TEST_CASE("Ensure wait() properly blocks current execution.")
   CHECK(counter == total_tasks);
 }
 
-struct counter_wrapper
+TEST_CASE("Ensure wait() completes successive batches on the same pool")
 {
-  void increment_counter() {counter.fetch_add(1, std::memory_order_release);}
+  ultra::thread_pool pool(4);
 
-  std::atomic<unsigned> counter {0};
-};
-
-TEST_CASE("Ensure wait() properly waits for tasks to fully complete")
-{
-  ultra::thread_pool local_pool;
-  constexpr unsigned task_count(10);
-
-  std::array<unsigned, task_count> counts = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-
-  for (unsigned i(0); i < task_count; ++i)
+  for (unsigned batch(0); batch < 10; ++batch)
   {
-    counter_wrapper cnt_wrp;
+    std::atomic<unsigned> counter(0);
+    const unsigned tasks(200 + batch);
 
-    for (unsigned var1(0); var1 < 17; ++var1)
-      for (unsigned var2(0); var2 < 12; ++var2)
-        local_pool.execute([&cnt_wrp] { cnt_wrp.increment_counter(); });
+    for (unsigned i(0); i < tasks; ++i)
+      pool.execute([&counter] { ++counter; });
 
-    local_pool.wait();
-
-    counts[i] = cnt_wrp.counter.load(std::memory_order_acquire);
+    pool.wait();
+    CHECK(counter == tasks);
   }
-
-  const auto all_correct_count(
-    std::ranges::all_of(counts, [](int count) { return count == 17 * 12; }));
-
-  const unsigned sum(std::accumulate(counts.begin(), counts.end(), 0u));
-
-  CHECK(sum == 17 * 12 * task_count);
-  CHECK(all_correct_count);
-}
-
-TEST_CASE("Ensure wait() can be called multiple times on the same pool")
-{
-  ultra::thread_pool local_pool;
-  constexpr unsigned task_count(10);
-
-  std::array<unsigned, task_count> counts = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-  for (unsigned i(0); i < task_count; ++i)
-  {
-    counter_wrapper cnt_wrp;
-
-    for (unsigned var1(0); var1 < 16; ++var1)
-      for (unsigned var2(0); var2 < 13; ++var2)
-        local_pool.execute([&cnt_wrp] { cnt_wrp.increment_counter(); });
-
-    local_pool.wait();
-    counts[i] = cnt_wrp.counter.load(std::memory_order_acquire);
-  }
-
-  auto all_correct_count(
-    std::ranges::all_of(counts, [](unsigned count) {return count == 16*13;}));
-
-  auto sum(std::accumulate(counts.begin(), counts.end(), 0u));
-
-  CHECK(sum == 16 * 13 * task_count);
-  CHECK(all_correct_count);
-
-  for (unsigned i(0); i < task_count; ++i)
-  {
-    counter_wrapper cnt_wrp;
-
-    for (unsigned var1(0); var1 < 17; ++var1)
-      for (unsigned var2(0); var2 < 12; ++var2)
-        local_pool.execute([&cnt_wrp] { cnt_wrp.increment_counter(); });
-
-    local_pool.wait();
-    counts[i] = cnt_wrp.counter.load(std::memory_order_acquire);
-  }
-
-  all_correct_count = std::ranges::all_of(counts,
-                                          [](unsigned count)
-                                          { return count == 17 * 12; });
-  sum = std::accumulate(counts.begin(), counts.end(), 0u);
-  CHECK(sum == 17 * 12 * task_count);
-  CHECK(all_correct_count);
 }
 
 TEST_CASE("Ensure wait_for() reports completion state")
