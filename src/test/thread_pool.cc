@@ -15,6 +15,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "third_party/doctest/doctest.h"
 
+#include <atomic>
 #include <chrono>
 #include <latch>
 #include <numeric>
@@ -590,6 +591,44 @@ TEST_CASE("Ensure wait_for() can be called multiple times on the same pool")
     CHECK(pool.wait_for(0ms));
     CHECK(counter == 16);
   }
+}
+
+TEST_CASE("Shutdown is idempotent and rejects new tasks")
+{
+  ultra::thread_pool pool(2);
+  pool.shutdown();
+  CHECK_THROWS_AS(pool.execute([] {}), std::logic_error);
+  pool.shutdown();
+  CHECK_THROWS_AS(pool.submit([] {}), std::logic_error);
+  CHECK(pool.wait_for(0ms));
+}
+
+TEST_CASE("Shutdown drains queued tasks after the running task finishes")
+{
+  std::latch started(1);
+  std::latch release(1);
+  unsigned completed {};
+  ultra::thread_pool pool(1);
+
+  pool.execute([&]
+  {
+    started.count_down();
+    release.wait();
+    ++completed;
+  });
+  started.wait();
+
+  pool.execute([&] { ++completed; });
+  auto result(pool.submit([] { return 42; }));
+  pool.shutdown();
+  pool.shutdown();
+  CHECK(!pool.wait_for(0ms));
+
+  release.count_down();
+  REQUIRE(pool.wait_for(5s));
+  CHECK(completed == 2);
+  REQUIRE(result.wait_for(0ms) == std::future_status::ready);
+  CHECK(result.get() == 42);
 }
 
 TEST_CASE("Thread pool destruction doesn't hang")

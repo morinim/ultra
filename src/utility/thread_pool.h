@@ -13,7 +13,7 @@
 #if !defined(ULTRA_THREAD_POOL_H)
 #define      ULTRA_THREAD_POOL_H
 
-#include <atomic>
+#include <chrono>
 #include <concepts>
 #include <condition_variable>
 #include <cstddef>
@@ -76,47 +76,7 @@ public:
     try
     {
       while (thread_count--)
-        workers_.emplace_back(
-          [this](std::stop_token stop_token)
-          {
-            current_pool_ = this;
-
-            for (;;)
-            {
-              // Destroy the callable before marking the task complete. Its
-              // packaged task may own exception state observed by a waiter.
-              {
-                task_type task;
-
-                {
-                  std::unique_lock lock(mutex_);
-                  cv_available_.wait(lock, stop_token,
-                                     [this] { return !tasks_.empty(); });
-                  // `wait` unblocks either when tasks are available or when
-                  // stop is requested.
-
-                  if (stop_token.stop_requested() && tasks_.empty())
-                    return;
-
-                  task = std::move(tasks_.front());
-                  tasks_.pop();
-                }
-
-                try
-                {
-                  task();
-                }
-                catch (...)
-                {
-                  // Intentionally swallow exceptions.
-                }
-              }
-
-              if (std::lock_guard lock(task_counter_mutex_);
-                  --task_counter_ == 0)
-                cv_finished_.notify_all();
-            }
-          });
+        workers_.emplace_back([this] { worker(); });
     }
     catch (...)
     {
@@ -135,8 +95,8 @@ public:
   /// \return      a future holding the result of the task
   ///
   /// \note
-  /// Any exception thrown by the task is captured and rethrown when the
-  /// associated future is accessed.
+  /// Any exception thrown by the task is captured and rethrown when `get()` is
+  /// called on the associated future.
   ///
   /// \remark
   /// Waiting on the returned future does not guarantee that the thread pool
@@ -145,42 +105,30 @@ public:
   ///
   /// \throws std::logic_error if submit is invoked after the pool is stopped.
   template<class F, class... Args>
-  requires std::invocable<F, Args...>
+  requires std::invocable<std::decay_t<F> &, std::decay_t<Args>...>
   auto submit(F &&f, Args&&... args)
   {
-    using return_type = std::invoke_result_t<F, Args...>;
+    using return_type =
+      std::invoke_result_t<std::decay_t<F> &, std::decay_t<Args>...>;
 
 #if defined(__cpp_lib_move_only_function)
-    // Uses the highly efficient, zero-overhead `std::packaged_task` moved
-    // directly into the `std::move_only_function` wrapper. This maintains the
-    // task's move semantics and avoids extra heap allocation or atomic
-    // ref-counting. This is the preferred modern approach.
+    // `std::move_only_function` can store the packaged task directly.
     std::packaged_task<return_type()> task(
       [fn = std::forward<F>(f), ... as = std::forward<Args>(args)]() mutable
+        -> return_type
       {
         return std::invoke(fn, std::move(as)...);
       });
 
     auto result(task.get_future());
 
-    // We're not storing a `std::packaged_task` inside the queue. We're storing
-    // it inside the type-erased wrapper.
-    //
-    // Think of it as:
-    // queue
-    // +-- move_only_function<void()>
-    //     +-- packaged_task<return_type()>
-    //         +-- user lambda
-    //
-    // This composition is exactly what move_only_function was designed for.
-    enqueue_task([t = std::move(task)] mutable { t(); });
+    enqueue_task(std::move(task));
 #else
-    // This introduces overhead (heap allocation, atomic ref-counting) but is
-    // necessary to use `std::function` (which requires the callable to be
-    // copy-constructible, which `std::packaged_task` is not) while ensuring
-    // task lifetime safety.
+    // `std::function` requires a copyable callable. Share ownership of the
+    // move-only packaged task.
     const auto task(std::make_shared<std::packaged_task<return_type()>>(
       [fn = std::forward<F>(f), ... as = std::forward<Args>(args)]() mutable
+        -> return_type
       {
         return std::invoke(fn, std::move(as)...);
       }));
@@ -206,7 +154,7 @@ public:
   ///
   /// \throws std::logic_error if execute is called after the pool is stopped.
   template<class F, class... Args>
-  requires std::invocable<F, Args...>
+  requires std::invocable<std::decay_t<F> &, std::decay_t<Args>...>
   void execute(F &&f, Args&&... args)
   {
 #if defined(__cpp_lib_move_only_function)
@@ -247,20 +195,20 @@ public:
     return tasks_.size();
   }
 
-  /// \return `true` if there are unfinished tasks (i.e. if the task counter is
-  ///                nonzero)
+  /// \return `true` if there are unfinished tasks
   ///
   /// \note
-  /// This function provides a non-blocking snapshot of the pool state. It
-  /// must not be used for synchronisation. Use `wait()` to reliably wait for
-  /// task completion.
-  [[nodiscard]] bool has_pending_tasks() const noexcept
+  /// This function provides a snapshot of the pool state. It must not be used
+  /// for synchronisation. Use `wait()` to reliably wait for task completion.
+  [[nodiscard]] bool has_pending_tasks() const
   {
-    std::lock_guard lock(task_counter_mutex_);
+    std::lock_guard lock(mutex_);
     return task_counter_;
   }
 
   /// Blocks until all tasks have been completed.
+  ///
+  /// \pre The caller must not be a worker of this pool.
   ///
   /// This function waits until the thread pool has no queued or running tasks.
   /// It provides a stronger guarantee than waiting on the futures returned by
@@ -279,15 +227,17 @@ public:
   {
     Expects(current_pool_ != this);
 
-    std::unique_lock lock(task_counter_mutex_);
+    std::unique_lock lock(mutex_);
     cv_finished_.wait(lock, [this]{ return task_counter_ == 0; });
   }
 
   /// Blocks until all tasks have completed or the timeout expires.
   ///
   /// \param[in] timeout maximum time to wait
-  /// \return            `true` if all queued and running tasks completed before the
-  ///                    timeout; `false` otherwise
+  /// \return            `true` if all queued and running tasks completed before
+  ///                    the timeout; `false` otherwise
+  ///
+  /// \pre The caller must not be a worker of this pool.
   ///
   /// This function waits until the thread pool has no queued or running tasks,
   /// using the same completion condition as `wait()`.
@@ -302,31 +252,32 @@ public:
   {
     Expects(current_pool_ != this);
 
-    std::unique_lock lock(task_counter_mutex_);
+    std::unique_lock lock(mutex_);
     return cv_finished_.wait_for(lock, timeout,
                                  [this]{ return task_counter_ == 0; });
   }
 
-  /// Initiates the termination process.
+  /// Stops accepting new tasks and wakes idle workers.
   ///
-  /// Shutdown prevents new submissions and signals worker threads to exit once
-  /// the current tasks have been processed and there are no pending tasks,
-  /// which lets the pool gracefully complete any tasks that were already
-  /// queued.
+  /// Workers finish previously submitted tasks and exit when the queue
+  /// is empty. This function does not wait for their termination.
+  ///
+  /// Repeated calls have no effect.
   void shutdown()
   {
-    if (!accepting_tasks_.exchange(false))
-      return;
+    {
+      std::lock_guard lock(mutex_);
 
-    for (auto &worker : workers_)
-      worker.request_stop();
+      if (!accepting_tasks_)
+        return;
+
+      accepting_tasks_ = false;
+    }
 
     cv_available_.notify_all();
   }
 
-  /// Stops all threads and cleans up.
-  ///
-  /// Signals the threads to stop and notifies all waiting threads.
+  /// Initiates shutdown and joins all worker threads.
   ///
   /// \warning
   /// The pool must not be destroyed from one of its own worker threads. In
@@ -344,6 +295,7 @@ public:
   /// \endcode
   ~thread_pool() noexcept
   {
+    Expects(current_pool_ != this);
     shutdown();
   }
 
@@ -352,10 +304,51 @@ public:
   thread_pool &operator=(const thread_pool &) = delete;
 
 private:
+  void worker()
+  {
+    current_pool_ = this;
+
+    std::unique_lock lock(mutex_);
+
+    for (;;)
+    {
+      // Wait while there is no work and more tasks may arrive.
+      while (tasks_.empty() && accepting_tasks_)
+        cv_available_.wait(lock);
+
+      // An empty queue now implies shutdown.
+      if (tasks_.empty())
+        return;
+
+      // Destroy the callable before marking the task complete. Its
+      // packaged task may own exception state observed by a waiter.
+      {
+        task_type task(std::move(tasks_.front()));
+        tasks_.pop();
+
+        lock.unlock();
+
+        try
+        {
+          task();
+        }
+        catch (...)
+        {
+          // Intentionally swallow exceptions.
+        }
+      }
+
+      lock.lock();
+
+      if (--task_counter_ == 0)
+        cv_finished_.notify_all();
+    }
+  }
+
   template<class Task> void enqueue_task(Task &&task)
   {
     {
-      std::scoped_lock lk(mutex_, task_counter_mutex_);
+      std::lock_guard lk(mutex_);
 
       if (!accepting_tasks_)
         throw std::logic_error("Task submission after shutdown");
@@ -367,19 +360,19 @@ private:
     cv_available_.notify_one();
   }
 
-  mutable std::mutex mutex_;  // protects `tasks_` and condition variables
+  // Protects `tasks_`, `task_counter_` and `accepting_tasks_`.
+  mutable std::mutex mutex_;
 
-  // A `stop_token` requires additional synchronization which is provided only
-  // by the `wait` method of `std::condition_variable_any`.
-  std::condition_variable_any cv_available_;  // notifies worker threads when
-                                              // tasks are available
+  // Notifies workers when tasks arrive or shutdown begins.
+  std::condition_variable cv_available_;
 
-  // A separate mutex and condition variable to wait for task completion.
-  mutable std::mutex task_counter_mutex_;
+  // Notifies waiters when all tasks have completed.
   std::condition_variable cv_finished_;
+
+  // Number of queued and running tasks.
   std::size_t task_counter_ {0};
 
-  std::atomic<bool> accepting_tasks_ {true};
+  bool accepting_tasks_ {true};
 
 #if defined(__cpp_lib_move_only_function)
   using task_type = std::move_only_function<void()>;
@@ -388,9 +381,7 @@ private:
 #endif
   std::queue<task_type> tasks_;
 
-  // Placing the thread-related object at the end helps ensure that when other
-  // data member are being destroyed, no thread will attempt to access a
-  // container or mutex that has already been destroyed.
+  // Declared last so workers are joined before shared state is destroyed.
   std::vector<std::jthread> workers_;
 
   inline static thread_local const thread_pool *current_pool_ {};
