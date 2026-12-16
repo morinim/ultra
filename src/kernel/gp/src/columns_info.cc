@@ -15,6 +15,7 @@
 #include "utility/misc.h"
 
 #include <algorithm>
+#include <map>
 
 namespace ultra::src
 {
@@ -368,9 +369,22 @@ void columns_info::push_front(const column_info &v)
 }
 
 ///
-/// \param[in] ci a column
-/// \return       the domain of the column as seen by the evaluation engine
-///               (not the stored domain)
+/// Returns the domain of a column as seen by the evaluation engine.
+///
+/// \param[in] ci column metadata belonging to this `columns_info` object
+/// \return       evaluation domain for `ci` (which may differ from the stored
+///               domain)
+///
+/// For `task_t::regression` and `task_t::unsupervised`, as well as for all
+/// input columns (index `> 0`) in `task_t::classification`, this returns
+/// `ci.domain()` unchanged.
+///
+/// For the output column (index `0`) of a classification task, the stored
+/// domain is `d_int` (encoded class labels), whereas the evaluation domain is
+/// `d_double` because classification models are evolved as real-valued
+/// discriminant functions. Using `d_double` here ensures that
+/// `domain_of_category()` and `typing::weak` category matching treat the
+/// output column as real-valued rather than integer-valued.
 ///
 domain_t columns_info::evaluation_domain(const column_info &ci) const
 {
@@ -388,42 +402,37 @@ domain_t columns_info::evaluation_domain(const column_info &ci) const
 ///
 symbol::category_t columns_info::category(const column_info &ci) const
 {
+  if (evaluation_domain(ci) == d_void)
+    return symbol::undefined_category;
+
   const auto target(get_index(ci, cols_));
 
-  std::vector<symbol::category_t> ret;
-  ret.reserve(target + 1);
+  // This is only used when `typing_ == typing::weak`.
+  std::map<domain_t, symbol::category_t> domain_cat;
 
-  // This value isn't always equal to `ret.size()` because of possible columns
-  // with `undefined_category`.
-  std::size_t found_categories(0);
+  symbol::category_t id(symbol::undefined_category);
+  symbol::category_t next_category(0);
 
   for (std::size_t i(0); i <= target; ++i)  // identifying `i`-th column
   {
     const domain_t d(evaluation_domain(cols_[i]));
 
-    auto id(symbol::undefined_category);
     if (d == d_void)
-      ;
-    else if (typing_ == typing::strong || d == d_string)
-      id = found_categories++;
-    else  // weak typing
+      continue;
+
+    if (typing_ == typing::strong || d == d_string)
+      id = next_category++;
+    else if (const auto it(domain_cat.find(d)); it != domain_cat.end())
+      id = it->second;
+    else
     {
-      for (std::size_t j(0); j < i; ++j)
-        if (evaluation_domain(cols_[j]) == d)
-        {
-          id = ret[j];
-          break;
-        }
-
-      if (id == symbol::undefined_category)  // same domain column not seen yet
-        id = found_categories++;
+      id = next_category++;
+      domain_cat.emplace(d, id);
     }
-
-    ret.push_back(id);
   }
 
-  Ensures(ret.size() == target + 1);
-  return ret[target];
+  Ensures(id != symbol::undefined_category);
+  return id;
 }
 
 ///
