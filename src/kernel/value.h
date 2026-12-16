@@ -59,12 +59,30 @@ using value_t = std::variant<D_VOID, D_INT, D_DOUBLE, D_STRING,
 [[nodiscard]] bool basic_data_type(const value_t &) noexcept;
 [[nodiscard]] const D_NULLARY *get_if_nullary(const value_t &) noexcept;
 [[nodiscard]] bool has_value(const value_t &) noexcept;
-[[nodiscard]] bool numerical_data_type(domain_t) noexcept;
-[[nodiscard]] bool numerical_data_type(const value_t &) noexcept;
+
+///
+/// \param[in] d domain to be checked
+/// \return      `true` for numbers
+///
+[[nodiscard]] constexpr bool numerical_data_type(domain_t d) noexcept
+{
+  return d == d_int || d == d_double;
+}
+
+///
+/// \param[in] v value to be checked
+/// \return      `true` for numbers
+///
+/// \related value_t
+///
+[[nodiscard]] constexpr bool numerical_data_type(const value_t &v) noexcept
+{
+  return numerical_data_type(static_cast<domain_t>(v.index()));
+}
 
 std::ostream &operator<<(std::ostream &, const value_t &);
 
-// Serialization.
+// ---- Serialization ----
 class symbol_set;
 bool load(std::istream &, const symbol_set &, value_t &);
 bool save(std::ostream &, const value_t &);

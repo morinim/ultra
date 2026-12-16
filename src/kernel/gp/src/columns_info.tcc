@@ -20,6 +20,42 @@
 namespace internal
 {
 
+template<class VT>
+[[nodiscard]] domain_t infer_domain(const VT &value)
+{
+  if constexpr (std::same_as<VT, std::string>)
+  {
+    if (trim(value).empty())
+      return d_void;
+    if (is_integer(value))
+      return d_int;
+    if (is_number(value))
+      return d_double;
+    return d_string;
+  }
+  else
+  {
+    if (!has_value(value) || !basic_data_type(value))
+      return d_void;
+    return static_cast<domain_t>(value.index());
+  }
+}
+
+[[nodiscard]] constexpr domain_t widen_domain(domain_t current,
+                                              domain_t observed) noexcept
+{
+  if (observed == d_void || current == observed)
+    return current;
+
+  if (current == d_void)
+    return observed;
+
+  if (numerical_data_type(current) && numerical_data_type(observed))
+    return d_double;
+
+  return d_string;
+}
+
 [[nodiscard]] constexpr std::size_t normalised_column_count(
     std::size_t raw_count, std::optional<std::size_t> output_index) noexcept
 {
@@ -201,74 +237,6 @@ void columns_info::build(const R &exs, std::optional<std::size_t> output_index)
     else
       cols_.emplace_back(*this, trim(lexical_cast<std::string>(name)));
 
-  const auto update_domain([this](std::size_t idx, const auto &value)
-  {
-    if constexpr (std::same_as<VT, std::string>)
-    {
-      if (trim(value).empty())
-        return;
-    }
-    else
-    {
-      if (!has_value(value))
-        return;
-    }
-
-    switch (cols_[idx].domain())
-    {
-    case d_void:
-      if constexpr (std::same_as<VT, std::string>)
-      {
-        if (is_integer(value))
-          cols_[idx].domain(d_int);
-        else if (is_number(value))
-          cols_[idx].domain(d_double);
-        else
-          cols_[idx].domain(d_string);
-      }
-      else
-      {
-        if (basic_data_type(value))
-          cols_[idx].domain(static_cast<domain_t>(value.index()));
-      }
-      break;
-
-    case d_int:
-      if constexpr (std::same_as<VT, std::string>)
-      {
-        if (is_integer(value))
-          return;
-      }
-      else
-      {
-        if (value.index() == d_int)
-          return;
-      }
-
-      cols_[idx].domain(d_double);
-      [[fallthrough]];
-
-    case d_double:
-      if constexpr (std::same_as<VT, std::string>)
-      {
-        if (is_number(value))
-          return;
-      }
-      else
-      {
-        if (numerical_data_type(value))
-          return;
-      }
-      [[fallthrough]];
-
-    default:
-      if constexpr (std::same_as<VT, std::string>)
-        cols_[idx].domain(d_string);
-      else if (value.index() == d_string)
-        cols_[idx].domain(d_string);
-    }
-  });
-
   // ---- Domain inference ----
   constexpr std::size_t max_domain_samples(1000);
 
@@ -309,7 +277,11 @@ void columns_info::build(const R &exs, std::optional<std::size_t> output_index)
 
     for (std::size_t idx(0); const auto &value : normalised)
     {
-      update_domain(idx, value);
+      if (const auto inferred(internal::infer_domain(value));
+          inferred != d_void)
+        cols_[idx].domain(internal::widen_domain(cols_[idx].domain(),
+                                                 inferred));
+
       ++idx;
     }
   }
