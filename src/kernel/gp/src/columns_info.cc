@@ -195,6 +195,8 @@ columns_info &columns_info::operator=(const columns_info &other)
   if (this != &other)
   {
     cols_.clear();
+    cols_.reserve(other.cols_.size());
+
     for (auto &c : other.cols_)
       cols_.emplace_back(*this, c.name(), c.domain(), c.states());
 
@@ -442,8 +444,8 @@ std::set<symbol::category_t> columns_info::used_categories() const
 {
   std::set<symbol::category_t> categories;
 
-  for (std::size_t column(0); column < size();  ++column)
-    categories.insert(category(cols_[column]));
+  for (const auto &col : cols_)
+    categories.insert(category(col));
 
   return categories;
 }

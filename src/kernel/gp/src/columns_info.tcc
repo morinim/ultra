@@ -250,12 +250,12 @@ void columns_info::build(const R &exs, std::optional<std::size_t> output_index)
 
   for (const auto &row : exs | std::views::drop(1))
   {
-    if (output_index
-        && *output_index >= static_cast<std::size_t>(std::ranges::distance(row)))
+    const auto row_size(std::ranges::size(row));
+
+    if (output_index && *output_index >= row_size)
       continue;
 
-    if (const internal::normalised_row_view normalised(row, output_index);
-        normalised.size() != size())
+    if (internal::normalised_column_count(row_size, output_index) != size())
       continue;
 
     ++valid_rows;
