@@ -49,7 +49,6 @@ public:
   [[nodiscard]] std::string status_line(const evolution_snapshot<F> &) const;
 
   template<Fitness F> void operator()(const evolution_snapshot<F> &) const;
-
   template<Fitness F> void operator()(const search_snapshot<F> &) const;
 
 private:

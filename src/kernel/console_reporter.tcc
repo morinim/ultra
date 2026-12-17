@@ -106,9 +106,7 @@ void console_reporter::operator()(const search_snapshot<F> &s) const
     return;
 
   const auto tag(format_tag(s.tag));
-  static constexpr std::string_view phase_names[] {
-    "TRAINING", "VALIDATION"
-  };
+  static constexpr std::string_view phase_names[] = {"TRAINING", "VALIDATION"};
 
   for (std::size_t i(0); const auto &m : s.measurements)
   {

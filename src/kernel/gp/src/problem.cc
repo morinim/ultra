@@ -332,8 +332,8 @@ void problem::setup_terminals(symbol_init init_flags)
           attributes_in_category += " `" + lexical_cast<std::string>(attribute)
                                     + "`";
 
-        ultraINFO("Category {} attributes: {}", category,
-                    attributes_in_category);
+        ultraINFO("Category {} attributes: {}",
+                  category, attributes_in_category);
       }
   }
 
@@ -374,8 +374,9 @@ void problem::setup_terminals(symbol_init init_flags)
       case d_int:
       {
         constexpr auto d_int_max(std::numeric_limits<D_INT>::max());
-        const auto bound(
-          static_cast<D_INT>(std::min(std::ceil(M), static_cast<double>(d_int_max))));
+        const auto bound(static_cast<D_INT>(
+                           std::min(std::ceil(M),
+                                    static_cast<double>(d_int_max))));
         const auto sup(ds.task() == task_t::regression && bound < d_int_max
                        ? bound + 1 : bound);
 
