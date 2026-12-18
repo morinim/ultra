@@ -17,6 +17,14 @@
 #if !defined(ULTRA_SEARCH_LOG_TCC)
 #define      ULTRA_SEARCH_LOG_TCC
 
+///
+/// Formats and appends a snapshot line, managing per-sink deduplication state.
+///
+/// Clears `s.last_written_value` at `generation == 0` before `body` runs so a
+/// new run never deduplicates against the previous one. `body` returns the
+/// candidate deduplication payload, which is committed only if `write_append`
+/// succeeds.
+///
 void search_log::write_snapshot_line(sink &s, unsigned generation, auto &&body)
 {
   if (s.empty())
@@ -24,13 +32,19 @@ void search_log::write_snapshot_line(sink &s, unsigned generation, auto &&body)
 
   std::ostringstream out;
   if (generation == 0)
+  {
+    s.last_written_value("");
+
     out << "\n\n";
+  }
   out << generation;
 
-  body(out);
+  std::string staged(body(out));
 
   out << '\n';
-  s.write_append(base_dir, out.view());
+
+  if (s.write_append(base_dir, out.view()))
+    s.last_written_value(std::move(staged));
 }
 
 template<Individual I, Fitness F>
@@ -39,6 +53,8 @@ void search_log::save_dynamic(const ultra::summary<I, F> &sum,
 {
   write_snapshot_line(dynamic, sum.generation, [&](std::ostream &out)
   {
+    std::string pending;
+
     const auto best(sum.best());
     if (best.ind.empty())
       out << " ?";
@@ -68,7 +84,20 @@ void search_log::save_dynamic(const ultra::summary<I, F> &sum,
     if (best.ind.empty())
       out << " ?";
     else
-      out << " \"" << out::in_line << best.ind << '"';
+    {
+      {
+        std::ostringstream ss;
+        ss << out::in_line << best.ind;
+        pending = ss.str();
+      }
+
+      if (dynamic.last_written_value() == pending)
+        out << " =";
+      else
+        out << ' ' << std::quoted(pending);
+    }
+
+    return pending;
   });
 }
 
@@ -122,6 +151,8 @@ void search_log::save_population(unsigned generation,
     else  // all individuals have the exact same fitness
       out << ' ' << std::fixed << std::scientific << min_val
           << ' ' << fit_dist.size();
+
+    return "";
   });
 }
 
@@ -163,6 +194,8 @@ void search_log::save_layers(
           << ' ' << fit_dist.max()
           << ' ' << current_layer.size();
     }
+
+    return "";
   });
 }
 

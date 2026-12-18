@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <memory>
 #include <ostream>
 #include <sstream>
@@ -63,7 +64,7 @@ public:
     sink(std::filesystem::path);
 
     // In-memory / stream targets (non-owning).
-    sink(std::string *buf) noexcept : target_(buf ? target_t{buf} : target_t{}) {}
+    sink(std::string *s) noexcept : target_(s ? target_t{s} : target_t{}) {}
     sink(std::ostream &os) noexcept : target_(&os) {}
 
     /// Checks whether logging on this sink is disabled.
@@ -80,6 +81,23 @@ public:
     bool write_replace(const std::filesystem::path &, std::string_view) const;
 
   private:
+    friend class search_log;
+
+    /// Stores the latest successfully written deduplication value.
+    /// \param[in] v deduplication payload to cache
+    void last_written_value(std::string v) noexcept
+    {
+      if (last_written_value_ != v)
+        last_written_value_ = std::move(v);
+    }
+
+    /// Returns the latest successfully written deduplication value.
+    /// \return cached deduplication payload
+    [[nodiscard]] const std::string &last_written_value() const noexcept
+    {
+      return last_written_value_;
+    }
+
     struct file_target
     {
       std::filesystem::path path {};
@@ -90,7 +108,8 @@ public:
                                   std::string *>;
 
     target_t target_ {};
-  };
+    std::string last_written_value_ {};
+  };  // class sink
 
   static constexpr auto default_dynamic_file {"dynamic.txt"};
   static constexpr auto default_layers_file {"layers.txt"};
@@ -112,6 +131,8 @@ public:
 
   /// Output sink for per-generation evolution progress data.
   /// \note
+  /// When the best individual is unchanged from the previous generation in the
+  /// same run, its trailing `std::quoted` representation is replaced by `=`.
   /// An empty sink disables real-time logging.
   sink dynamic {default_dynamic_file};
 

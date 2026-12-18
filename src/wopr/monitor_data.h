@@ -47,6 +47,7 @@ public:
   crossover_types_map crossover_types {};
 
   std::string best_prg {};
+  bool unchanged_best_prg {false};
 
 private:
   static bool parse_python_dict(std::istringstream &, crossover_types_map &);

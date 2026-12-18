@@ -15,6 +15,7 @@
 #include "kernel/exceptions.h"
 
 #include <algorithm>
+#include <iomanip>
 #include <random>
 #include <sstream>
 #include <utility>
@@ -38,9 +39,25 @@ dynamic_data::dynamic_data(const std::string &line) : new_run(line.empty())
         || !(ss >> len_std_dev)
         || !(ss >> len_max)
         || !parse_python_dict(ss, crossover_types)
-        || !(ss >> std::ws)
-        || !std::getline(ss, best_prg))
+        || !(ss >> std::ws))
       throw ultra::exception::data_format("Cannot parse dynamic file line");
+
+    if (ss.peek() == '"')
+    {
+      if (!(ss >> std::quoted(best_prg)))
+        throw ultra::exception::data_format("Cannot parse dynamic file line");
+
+      ss >> std::ws;
+      if (!ss.eof())
+        throw ultra::exception::data_format("Cannot parse dynamic file line");
+    }
+    else
+    {
+      if (!std::getline(ss, best_prg) || best_prg.empty())
+        throw ultra::exception::data_format("Cannot parse dynamic file line");
+
+      unchanged_best_prg = (best_prg == "=");
+    }
   }
 }
 
@@ -124,7 +141,8 @@ void dynamic_sequence::push_back(const dynamic_data &dd)
     history.back() = count;
   }
 
-  if (best_prg.empty() || best_prg.back() != dd.best_prg)
+  if (!dd.unchanged_best_prg
+      && (best_prg.empty() || best_prg.back() != dd.best_prg))
     best_prg.push_back(dd.best_prg);
 }
 

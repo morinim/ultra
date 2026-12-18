@@ -20,7 +20,9 @@
 #include "third_party/doctest/doctest.h"
 
 #include <array>
+#include <iomanip>
 #include <sstream>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -393,6 +395,178 @@ TEST_CASE_FIXTURE(fixture1, "Saving summary to stream and string buffer")
                         ->FirstChildElement("runs"));
     REQUIRE(runs_el);
     CHECK(runs_el->UnsignedText() == 2);
+  }
+}
+
+TEST_CASE_FIXTURE(fixture1, "Dynamic log deduplicates unchanged best individual")
+{
+  using namespace ultra;
+
+  prob.params.population.individuals = 10;
+  prob.params.population.init_subgroups = 1;
+
+  layered_population<gp::individual> pop(prob);
+  test_evaluator<gp::individual> eva(test_evaluator_type::realistic);
+
+  random::engine().seed(1973);
+  const gp::individual ind1(prob);
+  const gp::individual ind2(prob);
+  REQUIRE(ind1 != ind2);
+
+  const auto format_quoted([](const gp::individual &ind)
+  {
+    std::ostringstream ss;
+    ss << out::in_line << ind;
+    std::ostringstream q;
+    q << std::quoted(ss.str());
+    return q.str();
+  });
+
+  const std::string q1(format_quoted(ind1));
+  const std::string q2(format_quoted(ind2));
+
+  const auto extract_lines([](const std::string &text)
+  {
+    std::vector<std::string> lines;
+    std::istringstream iss(text);
+    for (std::string line; std::getline(iss, line); )
+      if (!line.empty())
+        lines.push_back(line);
+    return lines;
+  });
+
+  ultra::summary<gp::individual, double> sum;
+  sum.az = analyzer<gp::individual, double>(pop, eva);
+
+  SUBCASE("Deduplicates across generations and resets on generation 0")
+  {
+    std::string dyn;
+    search_log logger;
+    logger.dynamic = &dyn;
+    logger.layers = {};
+    logger.population = {};
+    logger.summary = {};
+
+    // Generation 0 with empty best individual.
+    sum.generation = 0;
+    logger.save_snapshot(pop, sum);
+
+    // Generation 1: first non-empty best individual is written quoted.
+    sum.generation = 1;
+    sum.update_if_better({ind1, 1.0});
+    logger.save_snapshot(pop, sum);
+
+    // Generation 2: unchanged best individual emits "=".
+    sum.generation = 2;
+    logger.save_snapshot(pop, sum);
+
+    // Generation 3: improved best individual is written quoted.
+    sum.generation = 3;
+    sum.update_if_better({ind2, 2.0});
+    logger.save_snapshot(pop, sum);
+
+    // Generation 4: unchanged best individual emits "=".
+    sum.generation = 4;
+    logger.save_snapshot(pop, sum);
+
+    // New run (generation 0) resets deduplication state even if best matches.
+    sum.generation = 0;
+    logger.save_snapshot(pop, sum);
+
+    const auto lines(extract_lines(dyn));
+    REQUIRE(lines.size() == 6);
+    CHECK(lines[0].ends_with(" ?"));
+    CHECK(lines[1].ends_with(" " + q1));
+    CHECK(lines[2].ends_with(" ="));
+    CHECK(lines[3].ends_with(" " + q2));
+    CHECK(lines[4].ends_with(" ="));
+    CHECK(lines[5].ends_with(" " + q2));
+  }
+
+  SUBCASE("Cache updates only after a successful append")
+  {
+    struct toggle_buf : std::stringbuf
+    {
+      bool fail {false};
+
+      std::streamsize xsputn(const char *s, std::streamsize n) override
+      {
+        return fail ? 0 : std::stringbuf::xsputn(s, n);
+      }
+    };
+
+    toggle_buf buf;
+    std::ostream os(&buf);
+
+    search_log logger;
+    logger.dynamic = os;
+    logger.layers = {};
+    logger.population = {};
+    logger.summary = {};
+
+    // Generation 0 succeeds with ind1, caching ind1.
+    sum.generation = 0;
+    sum.update_if_better({ind1, 1.0});
+    logger.save_snapshot(pop, sum);
+
+    // Generation 1 fails to append ind2: cache must keep ind1.
+    buf.fail = true;
+    sum.generation = 1;
+    sum.update_if_better({ind2, 2.0});
+    logger.save_snapshot(pop, sum);
+
+    os.clear();
+    buf.fail = false;
+
+    // Generation 2 succeeds with ind2: must write ind2, not "=".
+    sum.generation = 2;
+    logger.save_snapshot(pop, sum);
+
+    // Generation 3 with unchanged ind2: now emits "=".
+    sum.generation = 3;
+    logger.save_snapshot(pop, sum);
+
+    const auto lines(extract_lines(buf.str()));
+    REQUIRE(lines.size() == 3);
+    CHECK(lines[0].ends_with(" " + q1));
+    CHECK(lines[1].ends_with(" " + q2));
+    CHECK(lines[2].ends_with(" ="));
+  }
+
+  SUBCASE("Replacing sink resets deduplication cache")
+  {
+    std::string dyn1, dyn2;
+    search_log logger;
+    logger.dynamic = &dyn1;
+    logger.layers = {};
+    logger.population = {};
+    logger.summary = {};
+
+    sum.generation = 0;
+    sum.update_if_better({ind1, 1.0});
+    logger.save_snapshot(pop, sum);
+
+    sum.generation = 1;
+    logger.save_snapshot(pop, sum);
+
+    // Replacing the sink mid-run resets its deduplication cache.
+    logger.dynamic = &dyn2;
+
+    sum.generation = 2;
+    logger.save_snapshot(pop, sum);
+
+    sum.generation = 3;
+    logger.save_snapshot(pop, sum);
+
+    const auto lines1(extract_lines(dyn1));
+    REQUIRE(lines1.size() == 2);
+    CHECK(lines1[0].ends_with(" " + q1));
+    CHECK(lines1[1].ends_with(" ="));
+
+    const auto lines2(extract_lines(dyn2));
+    REQUIRE(lines2.size() == 2);
+    CHECK(lines2[0].ends_with(" " + q1));
+    CHECK(lines2[1].ends_with(" ="));
   }
 }
 

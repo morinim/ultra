@@ -136,6 +136,35 @@ TEST_CASE("dynamic_data parsing")
     CHECK(dd.crossover_types.size() == 2);
     CHECK(dd.crossover_types.at(1) == 5);
     CHECK(dd.crossover_types.at(2) == 10);
+    CHECK(!dd.unchanged_best_prg);
+  }
+
+  SUBCASE("quoted and repeated best program markers")
+  {
+    const dynamic_data quoted_dd(
+      "1 0.9 0.5 0.1 0.2 1.75 10 2.1 25 {1: 5} \"(+ x \\\"y\\\")\"");
+    CHECK(quoted_dd.best_prg == "(+ x \"y\")");
+    CHECK(!quoted_dd.unchanged_best_prg);
+
+    const dynamic_data same_dd(
+      "2 0.9 0.5 0.1 0.2 1.75 10 2.1 25 {1: 5} =");
+    CHECK(same_dd.best_prg == "=");
+    CHECK(same_dd.unchanged_best_prg);
+
+    const dynamic_data quoted_eq_dd(
+      "3 0.9 0.5 0.1 0.2 1.75 10 2.1 25 {1: 5} \"=\"");
+    CHECK(quoted_eq_dd.best_prg == "=");
+    CHECK(!quoted_eq_dd.unchanged_best_prg);
+  }
+
+  SUBCASE("malformed quoted best program throws")
+  {
+    CHECK_THROWS_AS(
+      dynamic_data("1 0.9 0.5 0.1 0.2 1.75 10 2.1 25 {1: 5} \"unclosed"),
+      ultra::exception::data_format);
+    CHECK_THROWS_AS(
+      dynamic_data("1 0.9 0.5 0.1 0.2 1.75 10 2.1 25 {1: 5} \"ok\" trailing"),
+      ultra::exception::data_format);
   }
 
   SUBCASE("missing dynamic field throws")
@@ -177,6 +206,23 @@ TEST_CASE("monitor_state updates histories and handles runs")
     CHECK(state.dynamic_runs[1].size() == 1);
     CHECK(state.dynamic_runs[1].fit_entropy[0] == doctest::Approx(0.5));
     CHECK(state.dynamic_runs[1].best_prg[0] == "(y)");
+  }
+
+  SUBCASE("dynamic records skip repeated best program marker")
+  {
+    monitor_state state;
+    state.push(dynamic_data("0 0.5 0.3 0.1 0.1 1.2 5 1.0 10 {1: 2} \"(x)\""));
+    state.push(dynamic_data("1 0.5 0.3 0.1 0.1 1.1 5 1.0 10 {1: 2} ="));
+    state.push(dynamic_data("2 0.5 0.3 0.1 0.1 1.0 5 1.0 10 {1: 2} ="));
+    state.push(
+      dynamic_data("3 0.8 0.4 0.1 0.2 0.8 6 1.2 12 {1: 3} \"(+ x 1)\""));
+    state.push(dynamic_data("4 0.8 0.4 0.1 0.2 0.7 6 1.2 12 {1: 3} ="));
+
+    REQUIRE(state.dynamic_runs.size() == 1);
+    CHECK(state.dynamic_runs[0].size() == 5);
+    REQUIRE(state.dynamic_runs[0].best_prg.size() == 2);
+    CHECK(state.dynamic_runs[0].best_prg[0] == "(x)");
+    CHECK(state.dynamic_runs[0].best_prg[1] == "(+ x 1)");
   }
 
   SUBCASE("population records keep latest generation and separate runs")
@@ -249,6 +295,9 @@ TEST_CASE_FIXTURE(fixture1, "monitor_state parses search_log snapshots")
   CHECK(state.dynamic_runs[0].fit_entropy.size() == 2);
   for (const double e : state.dynamic_runs[0].fit_entropy)
     CHECK(e >= 0.0);
+  CHECK(!state.dynamic_runs[0].best_prg.empty());
+  for (const auto &prg : state.dynamic_runs[0].best_prg)
+    CHECK(prg != "=");
 
   REQUIRE(state.population_runs.size() == 1);
   CHECK(state.population_runs[0].generation == 1);
