@@ -27,13 +27,11 @@ dynamic_data::dynamic_data(const std::string &line) : new_run(line.empty())
 {
   if (!new_run)
   {
-    ultra::fitnd fit_min_val;
     std::istringstream ss(line);
     if (!(ss >> generation)
         || !(ss >> fit_best)
         || !(ss >> fit_mean)
         || !(ss >> fit_std_dev)
-        || !(ss >> fit_min_val)
         || !(ss >> fit_entropy)
         || !(ss >> len_mean)
         || !(ss >> len_std_dev)

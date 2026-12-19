@@ -570,4 +570,46 @@ TEST_CASE_FIXTURE(fixture1, "Dynamic log deduplicates unchanged best individual"
   }
 }
 
+TEST_CASE_FIXTURE(fixture1, "Population log uses defaultfloat formatting")
+{
+  using namespace ultra;
+
+  prob.params.population.individuals = 2;
+  prob.params.population.init_subgroups = 1;
+
+  layered_population<gp::individual> pop(prob);
+  random::engine().seed(1973);
+  const gp::individual ind(prob);
+  const auto uid(pop.layer(0).uid());
+
+  std::string pop_log;
+  search_log logger;
+  logger.dynamic = {};
+  logger.layers = {};
+  logger.population = &pop_log;
+  logger.summary = {};
+
+  ultra::summary<gp::individual, double> sum;
+
+  SUBCASE("Exact values")
+  {
+    sum.az.add(ind, -1.25, uid);
+    sum.az.add(ind, 0.0, uid);
+    logger.save_snapshot(pop, sum);
+
+    CHECK(pop_log == "\n\n0 -1.25 1 0 1\n");
+  }
+
+  SUBCASE("Binned values")
+  {
+    logger.population_bins = 2;
+    sum.az.add(ind, 0.0, uid);
+    sum.az.add(ind, 1.0, uid);
+    sum.az.add(ind, 2.0, uid);
+    logger.save_snapshot(pop, sum);
+
+    CHECK(pop_log == "\n\n0 0.5 1 1.5 2\n");
+  }
+}
+
 }  // TEST_SUITE

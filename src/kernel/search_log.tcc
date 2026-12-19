@@ -64,7 +64,6 @@ void search_log::save_dynamic(const ultra::summary<I, F> &sum,
     const auto length_dist(sum.az.length_dist());
     out << ' ' << fit_dist.mean()
         << ' ' << fit_dist.standard_deviation()
-        << ' ' << fit_dist.min()
         << ' ' << fit_dist.entropy()
         << ' ' << static_cast<unsigned>(length_dist.mean())
         << ' ' << length_dist.standard_deviation()
@@ -107,6 +106,10 @@ void search_log::save_population(unsigned generation,
 {
   write_snapshot_line(population, generation, [&](std::ostream &out)
   {
+    // Match the 7 significant digits of the previous `std::scientific`
+    // default while keeping compact `defaultfloat` formatting.
+    out << std::setprecision(7);
+
     const auto min_val(fit_dist.min());
     const auto max_val(fit_dist.max());
     const auto range(max_val - min_val);
@@ -117,7 +120,7 @@ void search_log::save_population(unsigned generation,
         !population_bins || seen.size() <= population_bins || !isfinite(range))
     {
       for (const auto &[fit, freq] : fit_dist.seen())
-        out << ' ' << std::fixed << std::scientific << fit << ' ' << freq;
+        out << ' ' << fit << ' ' << freq;
     }
     else if (range > 0)
     {
@@ -144,13 +147,11 @@ void search_log::save_population(unsigned generation,
         if (counts[b])
         {
           const auto center(min_val + (static_cast<double>(b) + 0.5) * step);
-          out << ' ' << std::fixed << std::scientific << center
-              << ' ' << counts[b];
+          out << ' ' << center << ' ' << counts[b];
         }
     }
     else  // all individuals have the exact same fitness
-      out << ' ' << std::fixed << std::scientific << min_val
-          << ' ' << fit_dist.size();
+      out << ' ' << min_val << ' ' << fit_dist.size();
 
     return "";
   });
