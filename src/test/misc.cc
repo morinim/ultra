@@ -181,18 +181,6 @@ TEST_CASE("trim")
   CHECK(trim("") == "");
 }
 
-TEST_CASE("replace")
-{
-  using namespace ultra;
-
-  CHECK(replace("suburban", "sub", "") == "urban");
-  CHECK(replace("  cde", "  ", "ab") == "abcde");
-  CHECK(replace("abcabc", "abc", "123") == "123abc");
-  CHECK(replace("abc", "bcd", "") == "abc");
-  CHECK(replace("", "a", "b") == "");
-  CHECK(replace("abc", "", "x") == "abc");
-}
-
 TEST_CASE("iterator_of")
 {
   using namespace ultra;

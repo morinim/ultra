@@ -212,25 +212,6 @@ std::string_view trim(std::string_view sv)
 }
 
 ///
-/// Replaces the first occurrence of a string with another string.
-///
-/// \param[in] s    input string
-/// \param[in] from substring to be searched for
-/// \param[in] to   substitute string
-/// \return         the modified input
-///
-std::string replace(std::string s, std::string_view from, std::string_view to)
-{
-  if (from.empty())  [[unlikely]]
-    return s;
-
-  if (const auto pos(s.find(from)); pos != std::string::npos)
-    s.replace(pos, from.size(), to);
-
-  return s;
-}
-
-///
 /// Converts a `value_t` to `double`.
 ///
 /// \param[in] v value that should be converted to `double`
