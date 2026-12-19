@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <charconv>
+#include <format>
 #include <sstream>
 #include <system_error>
 #include <thread>
@@ -286,35 +287,25 @@ std::string lexical_cast<std::string>(const value_t &v)
 template<>
 std::string lexical_cast<std::string>(std::chrono::milliseconds d)
 {
-  using namespace std;
-  using namespace std::chrono_literals;
-
-  const auto ds(chrono::duration_cast<chrono::days>(d));
-  const auto hrs(chrono::duration_cast<chrono::hours>(d - ds));
-  const auto mins(chrono::duration_cast<chrono::minutes>(d - ds - hrs));
-  const auto secs(chrono::duration_cast<chrono::seconds>(d - ds - hrs - mins));
-
-  std::stringstream ss;
+  const auto ds(std::chrono::duration_cast<std::chrono::days>(d));
+  d -= ds;
+  const auto hrs(std::chrono::duration_cast<std::chrono::hours>(d));
+  d -= hrs;
+  const auto mins(std::chrono::duration_cast<std::chrono::minutes>(d));
+  d -= mins;
+  const auto secs(std::chrono::duration_cast<std::chrono::seconds>(d));
+  d -= secs;
 
   if (ds.count())
-    ss << ds.count() << ':';
-  if (ds.count() || hrs.count())
-    ss << std::setw(2) << std::setfill('0') << hrs.count() << ':';
-  if (ds.count() || hrs.count() || mins.count())
-    ss << std::setw(2) << std::setfill('0') << mins.count() << ':';
-  if (ds.count() || hrs.count() || mins.count())
-    ss << std::setw(2);
+    return std::format("{}:{:02}:{:02}:{:02}",
+                       ds.count(), hrs.count(), mins.count(), secs.count());
+  if (hrs.count())
+    return std::format("{:02}:{:02}:{:02}",
+                       hrs.count(), mins.count(), secs.count());
+  if (mins.count())
+    return std::format("{:02}:{:02}", mins.count(), secs.count());
 
-  ss << std::setfill('0') << secs.count();
-
-  if (ds.count() == 0 && hrs.count() == 0 && mins.count() == 0)
-  {
-    const auto ms(chrono::duration_cast<chrono::milliseconds>(d - ds - hrs
-                                                              - mins - secs));
-    ss << '.' << std::setfill('0') << std::setw(3) << ms.count();
-  }
-
-  return ss.str();
+  return std::format("{}.{:03}", secs.count(), d.count());
 }
 
 app_level_uid::operator unsigned() const noexcept
