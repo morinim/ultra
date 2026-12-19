@@ -11,12 +11,10 @@
 *.gch
 *.pch
 
-# Compiled Dynamic libraries
+# Compiled libraries
 *.so
 *.dylib
 *.dll
-
-# Compiled Static libraries
 *.lai
 *.la
 *.a
@@ -37,6 +35,7 @@ compile_commands.json
 # Temporary files
 *~
 tmp/
+.agent-tmp/
 
 # GNU Global files
 GPATH
