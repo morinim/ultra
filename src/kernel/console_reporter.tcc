@@ -20,6 +20,8 @@
 template<Fitness F>
 std::string console_reporter::status_line(const evolution_snapshot<F> &s) const
 {
+  using namespace std::chrono_literals;
+
   const auto phase(phase_name(s.phase));
   std::string perc;
   if (s.planned_steps)

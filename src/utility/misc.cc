@@ -72,44 +72,23 @@ bool iequals(const std::string &lhs, const std::string &rhs)
                             { return std::tolower(c1) == std::tolower(c2); });
 }
 
-///
-/// Checks whether a character sequence represents a valid integer.
-///
-/// \param[in] sv the input string view to test
-/// \return       `true` if `sv` represents a valid integer, `false` otherwise
-///
-/// Determines whether the given string represents a valid base-10 integer,
-/// allowing for an optional leading '+' or '-' sign. Leading and trailing
-/// whitespace is ignored.
-///
-/// \note
-/// Leading and trailing whitespace is ignored, but embedded whitespace
-/// (e.g. "12 3") is not permitted.
-///
-bool is_integer(std::string_view sv)
-{
-  sv = trim(sv);
-
-  if (sv.empty())
-    return false;
-
-  // Allow an optional leading sign.
-  const std::size_t idx((sv[0] == '+' || sv[0] == '-') ? 1 : 0);
-  if (idx == sv.size())  // string was only '+' or '-'
-    return false;
-
-  [[maybe_unused]] int _;
-  const auto *first(sv.data() + idx);
-  const auto *last(sv.data() + sv.size());
-  const auto [ptr, ec] = std::from_chars(first, last, _);
-
-  // `ec == errc()` means conversion succeeded.
-  // `ptr == end()` ensures we consumed the entire string.
-  return ec == std::errc() && ptr == last;
-}
-
 namespace
 {
+
+[[nodiscard]] std::string_view normalize_numeric_input(std::string_view sv)
+{
+  sv = trim(sv);
+  if (sv.empty())
+    return sv;
+
+  // Extend the accepted grammar: allow an optional leading '+':
+  // "the plus sign is not recognized outside of the exponent" (see
+  // https://en.cppreference.com/w/cpp/utility/from_chars.html)
+  if (sv.front() == '+')
+    sv.remove_prefix(1);
+
+  return sv;
+}
 
 template<class T>
 concept FromCharsParsable = requires(const char *first, const char *last,
@@ -148,6 +127,36 @@ template<class T> requires (!FromCharsParsable<T>)
 }  // namespace
 
 ///
+/// Checks whether a character sequence represents a valid integer.
+///
+/// \param[in] sv the input string view to test
+/// \return       `true` if `sv` represents a valid integer, `false` otherwise
+///
+/// Determines whether the given string represents a valid base-10 integer,
+/// allowing for an optional leading '+' or '-' sign. Leading and trailing
+/// whitespace is ignored.
+///
+/// \note
+/// Leading and trailing whitespace is ignored, but embedded whitespace
+/// (e.g. "12 3") is not permitted.
+///
+bool is_integer(std::string_view sv)
+{
+  sv = normalize_numeric_input(sv);
+  if (sv.empty())
+    return false;
+
+  [[maybe_unused]] int _;
+  const auto *first(sv.data());
+  const auto *last(sv.data() + sv.size());
+  const auto [ptr, ec] = std::from_chars(first, last, _);
+
+  // `ec == errc()` means conversion succeeded.
+  // `ptr == end()` ensures we consumed the entire string.
+  return ec == std::errc() && ptr == last;
+}
+
+///
 /// Checks whether a character sequence represents a valid finite number.
 ///
 /// \param[in] sv the input string view to test
@@ -166,19 +175,9 @@ template<class T> requires (!FromCharsParsable<T>)
 ///
 bool is_number(std::string_view sv)
 {
-  sv = trim(sv);
+  sv = normalize_numeric_input(sv);
   if (sv.empty())
     return false;
-
-  // Extend the accepted grammar: allow an optional leading '+':
-  // "the plus sign is not recognized outside of the exponent" (see
-  // https://en.cppreference.com/w/cpp/utility/from_chars.html)
-  if (sv.front() == '+')
-  {
-    sv.remove_prefix(1);
-    if (sv.empty())
-      return false;
-  }
 
   return parse_finite_number<double>(sv);
 }

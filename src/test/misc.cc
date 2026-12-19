@@ -135,6 +135,10 @@ TEST_CASE("is_integer")
   CHECK(is_integer("   3 "));
   CHECK(is_integer("+3"));
   CHECK(is_integer("-3"));
+  CHECK(is_integer(std::to_string(std::numeric_limits<int>::min())));
+  CHECK(is_integer(std::to_string(std::numeric_limits<int>::max())));
+  CHECK(!is_integer("+"));
+  CHECK(!is_integer("-"));
   CHECK(!is_integer(""));
   CHECK(!is_integer("aa3aa"));
   CHECK(!is_integer("abc"));

@@ -30,8 +30,6 @@
 namespace ultra
 {
 
-using namespace std::chrono_literals;
-
 // *******************************************************************
 // Concepts
 // *******************************************************************
@@ -351,11 +349,7 @@ requires std::is_arithmetic_v<T>
 template<ArithmeticFloatingType T>
 [[nodiscard]] T round_to(T val, T float_epsilon = T(0.0001))
 {
-  val /= float_epsilon;
-  val = std::round(val);
-  val *= float_epsilon;
-
-  return val;
+  return std::round(val / float_epsilon) * float_epsilon;
 }
 
 ///
@@ -542,8 +536,6 @@ bool load_float_from_stream(std::istream &in, T *i)
   std::string str;
   if (!(in >> str))
     return false;
-
-  str = trim(str);
 
   char *end;
   const auto val(std::strtold(str.c_str(), &end));

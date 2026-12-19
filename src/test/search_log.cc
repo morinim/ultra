@@ -190,6 +190,7 @@ TEST_CASE_FIXTURE(fixture1, "Saving snapshots")
 
 TEST_CASE_FIXTURE(fixture1, "Saving summary")
 {
+  using namespace std::chrono_literals;
   using namespace ultra;
 
   const auto fn(search_log::default_summary_file);
@@ -340,6 +341,7 @@ TEST_CASE("Sink states and validation")
 
 TEST_CASE_FIXTURE(fixture1, "Saving summary to stream and string buffer")
 {
+  using namespace std::chrono_literals;
   using namespace ultra;
 
   random::engine().seed(1973);
