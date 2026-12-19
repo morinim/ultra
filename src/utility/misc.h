@@ -18,12 +18,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <concepts>
 #include <iomanip>
 #include <iostream>
-#include <filesystem>
-#include <fstream>
 #include <numeric>
 #include <ranges>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace ultra
@@ -169,9 +170,6 @@ struct closure_info<R(C::*)(Arg) const> : closure_info<R(C::*)(Arg)>
 {
 };
 
-template<class... Ts> struct overloaded : Ts... { using Ts::operator()...; };
-template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
-
 }  // namespace internal
 
 ///
@@ -240,11 +238,7 @@ private:
 [[nodiscard]] bool is_integer(std::string_view);
 [[nodiscard]] bool is_number(std::string_view);
 [[nodiscard]] bool iequals(const std::string &, const std::string &);
-[[nodiscard]] std::string replace(std::string, std::string_view,
-                                  std::string_view);
 [[nodiscard]] std::string_view trim(std::string_view);
-
-template<typename T> concept IsEnum = std::is_enum_v<T>;
 
 ///
 /// Bitwise OR operator for bitmask-enabled enums.
@@ -570,7 +564,9 @@ bool load_float_from_stream(std::istream &in, T *i)
 /// \param[in]      v element of an enum class
 /// \return           the modified output stream
 ///
-template<IsEnum E> std::ostream &operator<<(std::ostream &s, E v)
+template<class E>
+requires std::is_enum_v<E>
+std::ostream &operator<<(std::ostream &s, E v)
 {
   return s << std::to_underlying(v);
 }

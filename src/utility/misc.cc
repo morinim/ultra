@@ -19,6 +19,14 @@
 #include <system_error>
 #include <thread>
 
+namespace
+{
+
+template<class... Ts> struct overloaded : Ts... { using Ts::operator()...; };
+template<class... Ts> overloaded(Ts...) -> overloaded<Ts...>;
+
+}  // namespace
+
 namespace ultra
 {
 
@@ -227,12 +235,10 @@ std::string_view trim(std::string_view sv)
 /// This is not the same of `std::get<T>(v)`.
 ///
 template<>
-double lexical_cast<double>(const ultra::value_t &v)
+double lexical_cast<double>(const value_t &v)
 {
-  using namespace ultra;
-
   return std::visit(
-    internal::overloaded
+    overloaded
     {
       [](D_DOUBLE d) { return d; },
       [](D_INT i) { return static_cast<double>(i); },
@@ -242,12 +248,10 @@ double lexical_cast<double>(const ultra::value_t &v)
 }
 
 template<>
-int lexical_cast<int>(const ultra::value_t &v)
+int lexical_cast<int>(const value_t &v)
 {
-  using namespace ultra;
-
   return std::visit(
-    internal::overloaded
+    overloaded
     {
       [](D_DOUBLE d) { return static_cast<int>(d); },
       [](D_INT i) { return i; },
@@ -266,12 +270,10 @@ int lexical_cast<int>(const ultra::value_t &v)
 /// This function is useful for debugging purpose.
 ///
 template<>
-std::string lexical_cast<std::string>(const ultra::value_t &v)
+std::string lexical_cast<std::string>(const value_t &v)
 {
-  using namespace ultra;
-
   return std::visit(
-    internal::overloaded
+    overloaded
     {
       [](D_DOUBLE d) { return std::to_string(d); },
       [](D_INT i) { return std::to_string(i); },
