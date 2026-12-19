@@ -183,6 +183,7 @@ template<Evaluator E>
 void evaluator_proxy<E>::clear() const noexcept
 {
   cache_.clear();
+  invalidate_cache_if_supported(eva_);
 }
 
 ///

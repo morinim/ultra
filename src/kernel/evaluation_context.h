@@ -45,7 +45,7 @@ concept ClearableEvaluator =
 /// `clear()` member function.
 ///
 template<class E>
-void invalidate_cache_if_supported(E &eva)
+void invalidate_cache_if_supported(E &eva) noexcept
 {
   if constexpr (ClearableEvaluator<E>)
     eva.clear();
