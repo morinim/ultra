@@ -14,7 +14,6 @@
 
 #include "kernel/exceptions.h"
 #include "kernel/random.h"
-#include "utility/log.h"
 
 #include "tinyxml2/tinyxml2.h"
 
@@ -316,17 +315,14 @@ class_t dataframe::encode(const value_t &label)
   Expects(task() == task_t::classification);
 
   // If label is already an internal integer ID, return it directly.
-  if (std::holds_alternative<D_INT>(label))
-    return std::get<D_INT>(label);
+  if (const auto *id = std::get_if<D_INT>(&label))
+    return *id;
 
   // If label is a string, map it to an integer class ID via classes_map_.
   if (const auto *str = std::get_if<D_STRING>(&label))
-  {
-    if (!classes_map_.contains(*str))
-      classes_map_[*str] = classes();
-
-    return classes_map_[*str];
-  }
+    return classes_map_.try_emplace(*str, classes()).first->second;
+    // `try_emplace` returns {iterator, inserted}; `.first` points to the
+    // {label, class_id} entry, so `->second` is the class ID.
 
   throw exception::data_format("Invalid label variant for classification task");
 }
@@ -387,7 +383,7 @@ std::size_t dataframe::read_xrff(const std::filesystem::path &fn,
 /// \see
 /// `dataframe::read_xrff(tinyxml2::XMLDocument &)` for details.
 ///
-std::size_t dataframe::read_xrff(std::istream &in, params p)
+std::size_t dataframe::read_xrff(std::istream &in, const params &p)
 {
   std::ostringstream ss;
   ss << in.rdbuf();
@@ -458,11 +454,6 @@ std::size_t dataframe::read_xrff(tinyxml2::XMLDocument &doc, const params &p)
       // We can manage only one output column.
       if (n_output > 1)
         throw exception::data_format("Multiple output columns in XRFF file");
-
-      // For classification problems we use discriminant functions, so the
-      // actual output type is always numeric.
-      //if (xml_type == "nominal" || xml_type == "string")
-      //  xml_type = "numeric";
     }
 
     a.domain(from_weka(xml_type));
@@ -764,10 +755,7 @@ bool dataframe::set_schema(
 ///
 void dataframe::swap(dataframe &other)
 {
-  auto tmp(columns);
-  columns = other.columns;
-  other.columns = tmp;
-
+  std::swap(columns, other.columns);
   classes_map_.swap(other.classes_map_);
   dataset_.swap(other.dataset_);
 }
@@ -876,14 +864,14 @@ std::ostream &operator<<(std::ostream &os, const dataframe &d)
   });
 
   std::vector<std::size_t> width;
-  std::ranges::transform(d.columns, std::back_inserter(width),
-                         [str_col_info](const auto &ci)
-                         {
-                           return str_col_info(ci).length();
-                         });
 
   for (const auto &col : d.columns)
-    os << "| " << str_col_info(col) << ' ';
+  {
+    const auto ci(str_col_info(col));
+    os << "| " << ci << ' ';
+
+    width.push_back(ci.length());
+  }
   os << "|\n";
 
   for (std::size_t i(0); i < d.columns.size(); ++i)

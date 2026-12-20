@@ -13,18 +13,16 @@
 #if !defined(ULTRA_DATAFRAME_H)
 #define      ULTRA_DATAFRAME_H
 
-#include "kernel/distribution.h"
 #include "kernel/exceptions.h"
-#include "kernel/problem.h"
 #include "kernel/gp/src/classification_result.h"
 #include "kernel/gp/src/columns_info.h"
+
+#include "utility/log.h"
 #include "utility/pocket_csv.h"
 
 #include <filesystem>
-#include <functional>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -154,12 +152,12 @@ private:
   std::size_t read_csv(std::istream &, params);
 
   std::size_t read_xrff(const std::filesystem::path &, const params &);
-  std::size_t read_xrff(std::istream &, params);
+  std::size_t read_xrff(std::istream &, const params &);
   std::size_t read_xrff(tinyxml2::XMLDocument &, const params &);
 
   // Integer are simpler to manage than textual data, so, when appropriate,
   // input strings are converted into integers by this map and the `encode`
-  // static function.
+  // function.
   std::map<std::string, class_t> classes_map_ {};
 
   // Available data.
