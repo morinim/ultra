@@ -19,8 +19,10 @@
 #include "tinyxml2/tinyxml2.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 namespace
 {
@@ -28,7 +30,7 @@ namespace
 // You can read the first few kilobytes from the stream and look for the
 // typical signs of XML:
 // - an optional XML declaration: `<?xml version="1.0"?>`;
-// - a root element starting with `<tagname>`'
+// - a root element starting with `<tagname>`.
 // This is fast and only reads a small chunk but isn't 100% accurate.
 [[nodiscard]] bool looks_like_xml(std::istream &input)
 {
@@ -38,34 +40,35 @@ namespace
   std::string buffer(max_probe, '\0');
 
   input.read(buffer.data(), max_probe);
+  const auto bytes_read(static_cast<std::size_t>(input.gcount()));
 
   // Restore stream position.
   input.clear();  // clear eof flag if set
   input.seekg(original_pos);
 
+  const std::string_view probe(buffer.data(), bytes_read);
+
   // Trim leading whitespace.
-  const auto first_non_space(buffer.find_first_not_of(" \t\r\n"));
-  if (first_non_space == std::string::npos)
+  const auto first_non_space(probe.find_first_not_of(" \t\r\n"));
+  if (first_non_space == std::string_view::npos)
     return false;
 
-  const char *p(buffer.c_str() + first_non_space);
+  const auto head(probe.substr(first_non_space));
 
-  if (std::strncmp(p, "<?xml", 5) == 0
-      || std::strncmp(p, "<!--", 4) == 0
-      || std::strncmp(p, "<!DOCTYPE", 9) == 0
-      || std::strncmp(p, "<dataset", 8) == 0)
+  if (head.starts_with("<?xml") || head.starts_with("<!--")
+      || head.starts_with("<!DOCTYPE") || head.starts_with("<dataset"))
     return true;
 
-  if (*p == '<'
-      && (std::isalpha(static_cast<unsigned char>(*(p + 1))) || *(p + 1) == '_'))
+  if (head.size() >= 2 && head[0] == '<'
+      && (std::isalpha(static_cast<unsigned char>(head[1])) || head[1] == '_'))
   {
-    const char *close_tag(std::strchr(p, '>'));
-    const char *comma(std::strchr(p, ','));
-    const char *newline(std::strpbrk(p, "\r\n"));
+    const auto close_tag(head.find('>'));
+    const auto comma(head.find(','));
+    const auto newline(head.find_first_of("\r\n"));
 
-    if (close_tag && (!comma || close_tag < comma)
-        && (!newline || close_tag < newline))
-      return true;
+    return close_tag != std::string_view::npos
+           && (comma == std::string_view::npos || close_tag < comma)
+           && (newline == std::string_view::npos || close_tag < newline);
   }
 
   return false;
