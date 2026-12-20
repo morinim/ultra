@@ -142,8 +142,8 @@ public:
   src::columns_info columns {};
 
 private:
-  template<DataframeRow R> bool read_record(R, std::optional<std::size_t>,
-                                            bool);
+  template<DataframeRow R> bool read_record(const R &,
+                                            std::optional<std::size_t>, bool);
 
   template<std::ranges::range R>
   [[nodiscard]] example to_example(const R &) const;
@@ -151,7 +151,6 @@ private:
   [[nodiscard]] class_t encode(const value_t &);
 
   std::size_t read_csv(const std::filesystem::path &, const params &);
-  std::size_t read_csv(std::istream &);
   std::size_t read_csv(std::istream &, params);
 
   std::size_t read_xrff(const std::filesystem::path &, const params &);

@@ -512,7 +512,7 @@ std::size_t dataframe::read_xrff(tinyxml2::XMLDocument &doc, const params &p)
       if (p.filter && p.filter(record) == false)
         continue;
 
-      read_record(std::move(record), output_index, false);
+      read_record(record, output_index, false);
     }
   }
   else
@@ -540,7 +540,7 @@ std::size_t dataframe::read_csv(const std::filesystem::path &fn,
   if (!in)
     throw std::runtime_error("Cannot read CSV data file");
 
-  return read(in, p);
+  return read_csv(in, p);
 }
 
 ///
@@ -618,8 +618,8 @@ std::size_t dataframe::read_csv(std::istream &from, params p)
   else
     return 0;
 
-  for (auto record : pocket_csv::parser(from, p.dialect).skip_header()
-                                                        .filter_hook(p.filter))
+  for (const auto &record :
+       pocket_csv::parser(from, p.dialect).skip_header().filter_hook(p.filter))
     read_record(record, p.output_index, true);
 
   if (!is_valid())

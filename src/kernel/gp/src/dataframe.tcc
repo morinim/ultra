@@ -54,40 +54,26 @@ example dataframe::to_example(const R &r) const
   Expects(!std::ranges::empty(r));
   Expects(static_cast<std::size_t>(std::ranges::distance(r)) == columns.size());
 
+  const auto parse([](auto feature, domain_t domain, bool keep_raw = false)
+  {
+    if (domain == d_void)
+      return value_t{};
+
+    assert(basic_data_type(domain));
+    internal::inplace_trim(feature);
+    return keep_raw ? value_t(std::move(feature))
+                    : internal::lexical_cast(std::move(feature), domain);
+  });
+
   example ret;
   ret.input.reserve(columns.size() - 1);
 
-  for (std::size_t i(0); auto feature : r)
-  {
-    const auto domain(columns[i].domain());
+  auto it(std::ranges::begin(r));
+  ret.output = parse(*it, columns[0].domain(), task() == task_t::classification);
+  ++it;
 
-    if (i == 0)
-    {
-      if (domain != d_void)
-      {
-        assert(basic_data_type(domain));
-        internal::inplace_trim(feature);
-
-        if (task() == task_t::classification)
-          ret.output = feature;
-        else
-          ret.output = internal::lexical_cast(feature, domain);
-      }
-    }
-    else  // input value
-    {
-      if (domain != d_void)
-      {
-        assert(basic_data_type(domain));
-        internal::inplace_trim(feature);
-        ret.input.push_back(internal::lexical_cast(feature, domain));
-      }
-      else
-        ret.input.emplace_back();
-    }
-
-    ++i;
-  }
+  for (std::size_t i(1); i < columns.size(); ++i, ++it)
+    ret.input.push_back(parse(*it, columns[i].domain()));
 
   return ret;
 }
@@ -100,7 +86,7 @@ example dataframe::to_example(const R &r) const
 /// \return                 `true` for a correctly converted/imported record
 ///
 template<DataframeRow R>
-bool dataframe::read_record(R r, std::optional<std::size_t> output_index,
+bool dataframe::read_record(const R &r, std::optional<std::size_t> output_index,
                             bool add_instance)
 {
   Expects(!std::ranges::empty(r));
@@ -110,7 +96,7 @@ bool dataframe::read_record(R r, std::optional<std::size_t> output_index,
   if (output_index && *output_index >= row_size)
   {
     ultraWARNING("Malformed example {} skipped (wrong column count)",
-                   size());
+                 size());
     return false;
   }
 
@@ -120,7 +106,7 @@ bool dataframe::read_record(R r, std::optional<std::size_t> output_index,
   if (logical_size != columns.size())
   {
     ultraWARNING("Malformed example {} skipped (wrong column count)",
-                   size());
+                 size());
     return false;
   }
 
