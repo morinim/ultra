@@ -414,8 +414,6 @@ std::size_t dataframe::read_xrff(std::istream &in, const params &p)
 ///
 std::size_t dataframe::read_xrff(tinyxml2::XMLDocument &doc, const params &p)
 {
-  columns.data_typing(p.data_typing);
-
   // Iterate over `dataset.header.attributes` selection and store all found
   // attributes in the header vector.
   tinyxml2::XMLHandle handle(&doc);
@@ -425,7 +423,11 @@ std::size_t dataframe::read_xrff(tinyxml2::XMLDocument &doc, const params &p)
   if (!attributes)
     throw exception::data_format("Missing `attributes` element in XRFF file");
 
+  columns = columns_info();
+  classes_map_.clear();
   clear();
+
+  columns.data_typing(p.data_typing);
 
   unsigned n_output(0), output_index(0), index(0);
 
@@ -460,13 +462,14 @@ std::size_t dataframe::read_xrff(tinyxml2::XMLDocument &doc, const params &p)
 
     // Store label1... labelN.
     if (xml_type == "nominal")
-      for (auto *l(attribute->FirstChildElement("label"));
-           l;
-           l = l->NextSiblingElement("label"))
-      {
-        const std::string label(l->GetText() ? l->GetText() : "");
-        a.add_state(label);
-      }
+      if (auto *labels = attribute->FirstChildElement("labels"))
+        for (auto *l(labels->FirstChildElement("label"));
+             l;
+             l = l->NextSiblingElement("label"))
+        {
+          const std::string label(l->GetText() ? l->GetText() : "");
+          a.add_state(label);
+        }
 
     // Output column is always the first one.
     if (output)
@@ -589,6 +592,7 @@ std::size_t dataframe::read_csv(std::istream &from, params p)
 {
   columns.data_typing(p.data_typing);
 
+  classes_map_.clear();
   clear();
 
   if (p.dialect.has_header == pocket_csv::dialect::GUESS_HEADER
@@ -768,6 +772,9 @@ bool dataframe::is_valid() const
   if (empty())
     return true;
 
+  if (columns.empty() || !columns.is_valid())
+    return false;
+
   const auto out_domain(columns.front().domain());
   const auto cl_size(classes());
 
@@ -826,7 +833,7 @@ bool dataframe::is_valid() const
         *this, [cl_size](const auto &e) { return label(e) >= cl_size; }))
     return false;
 
-  return columns.is_valid();
+  return true;
 }
 
 ///

@@ -12,6 +12,7 @@
 
 #include "kernel/gp/src/multi_dataset.h"
 #include "kernel/gp/src/dataframe.h"
+#include "kernel/random.h"
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "third_party/doctest/doctest.h"

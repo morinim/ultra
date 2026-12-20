@@ -89,6 +89,14 @@ const std::set<value_t> &columns_info::column_info::states() const noexcept
 }
 
 ///
+/// Remove all registered states for the column.
+///
+void columns_info::column_info::clear_states() noexcept
+{
+  states_.clear();
+}
+
+///
 /// Register a new observed state for the column.
 ///
 /// \param[in] s value to add to the set of states
@@ -167,6 +175,7 @@ void columns_info::settle_task_t()
     // For classification tasks we use discriminant functions and the actual
     // output type is always numeric.
     cols_.front().domain(d_int);
+    cols_.front().clear_states();
     task_ = task_t::classification;
     break;
 

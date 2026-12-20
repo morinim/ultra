@@ -126,6 +126,7 @@ public:
 
     [[nodiscard]] const std::set<value_t> &states() const noexcept;
     void add_state(value_t);
+    void clear_states() noexcept;
 
     [[nodiscard]] symbol::category_t category() const;
 

@@ -822,4 +822,93 @@ TEST_CASE("middle d_void feature column with string predictor")
   CHECK(ss.str().contains("blue"));
 }
 
+TEST_CASE("re-reading resets schema and class map")
+{
+  using namespace ultra;
+  using ultra::src::dataframe;
+
+  std::istringstream initial_csv("label,x\n"
+                                 "cat,1.0\n"
+                                 "dog,2.0\n");
+  dataframe d;
+  CHECK(d.read(initial_csv, dataframe::params().header()) == 2);
+  REQUIRE(d.is_valid());
+  REQUIRE(d.classes() == 2);
+
+  SUBCASE("CSV")
+  {
+    std::istringstream next_csv("label,x\n"
+                                "red,3.0\n"
+                                "blue,4.0\n");
+    CHECK(d.read(next_csv, dataframe::params().header()) == 2);
+    CHECK(d.is_valid());
+    CHECK(d.task() == src::task_t::classification);
+    CHECK(d.classes() == 2);
+    CHECK(d.class_name(0) == "red");
+    CHECK(d.class_name(1) == "blue");
+    CHECK(d.variables() == 1);
+  }
+
+  SUBCASE("XRFF")
+  {
+    std::istringstream next_xrff(R"(
+      <dataset name="re_read">
+        <header>
+          <attributes>
+            <attribute name="x1" type="numeric"/>
+            <attribute name="color" type="nominal">
+              <labels>
+                <label>red</label>
+                <label>blue</label>
+              </labels>
+            </attribute>
+            <attribute class="yes" name="label" type="nominal">
+              <labels>
+                <label>alpha</label>
+                <label>beta</label>
+              </labels>
+            </attribute>
+          </attributes>
+        </header>
+        <body>
+          <instances>
+            <instance><value>1.0</value><value>red</value><value>alpha</value></instance>
+            <instance><value>3.0</value><value>blue</value><value>beta</value></instance>
+          </instances>
+        </body>
+      </dataset>)");
+
+    CHECK(d.read(next_xrff) == 2);
+    CHECK(d.is_valid());
+    CHECK(d.task() == src::task_t::classification);
+    CHECK(d.classes() == 2);
+    CHECK(d.class_name(0) == "alpha");
+    CHECK(d.class_name(1) == "beta");
+    CHECK(d.columns.size() == 3);
+    CHECK(d.variables() == 2);
+    CHECK(d.columns[0].states().empty());
+    CHECK(d.columns[2].domain() == d_string);
+    CHECK(d.columns[2].states() == std::set<value_t>{D_STRING("blue"),
+                                                     D_STRING("red")});
+  }
+
+  SUBCASE("matrix")
+  {
+    const src::raw_data next_matrix =
+    {
+      {"label", "x"},
+      {"yes", 5.0},
+      {"no", 6.0}
+    };
+
+    CHECK(d.read(next_matrix) == 2);
+    CHECK(d.is_valid());
+    CHECK(d.task() == src::task_t::classification);
+    CHECK(d.classes() == 2);
+    CHECK(d.class_name(0) == "yes");
+    CHECK(d.class_name(1) == "no");
+    CHECK(d.variables() == 1);
+  }
+}
+
 }  // TEST_SUITE

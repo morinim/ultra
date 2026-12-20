@@ -133,6 +133,7 @@ std::size_t dataframe::read(const R &container, params p)
 {
   columns.data_typing(p.data_typing);
 
+  classes_map_.clear();
   clear();
 
   if (std::ranges::size(container) <= 1)
