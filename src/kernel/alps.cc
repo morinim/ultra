@@ -50,9 +50,10 @@ unsigned parameters::max_age(std::size_t l) const
   // default:
   // {
   //   auto k(4);
-  //   for (unsigned i(2); i < layer; ++i)
+  //   for (unsigned i(2); i < l; ++i)
   //     k *= 2;
   //   return k * age_gap;
+  // }
   // }
 
   // Fibonacci aging scheme.

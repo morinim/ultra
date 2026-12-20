@@ -15,10 +15,7 @@
 
 #include "kernel/population.h"
 
-#include <array>
 #include <cstddef>
-#include <functional>
-#include <span>
 
 namespace ultra
 {
@@ -32,16 +29,9 @@ namespace ultra
 /// _secondary_ layer. It's designed to avoid dynamic allocation in helper
 /// functions that, by policy, return either one or two eligible layers.
 ///
-/// The object is iterable. When no secondary layer is present, `size()` is `1`
-/// and the iteration covers only the primary layer.
-///
 /// \warning
 /// `alps_layer_pair` does not own the layers. The referenced layers must
 /// outlive the `alps_layer_pair` instance.
-///
-/// \note
-/// When constructed with a single layer, the internal storage keeps two copies
-/// of the primary reference, but `size()`/iteration expose only one element.
 ///
 template<class Layer>
 class alps_layer_pair
@@ -52,8 +42,7 @@ public:
   /// \param[in] l primary layer
   ///
   /// After construction `size() == 1` and `has_secondary() == false`.
-  alps_layer_pair(Layer &l) noexcept
-    : layers_{std::ref(l), std::ref(l)}, has_secondary_(false) {}
+  alps_layer_pair(Layer &l) noexcept : primary_(&l) {}
 
   /// Builds a pair with two eligible layers (primary and secondary).
   ///
@@ -61,37 +50,24 @@ public:
   /// \param[in] s secondary layer
   ///
   /// After construction `size() == 2` and `has_secondary() == true`.
-  alps_layer_pair(Layer &p, Layer &s) noexcept
-    : layers_{std::ref(p), std::ref(s)}, has_secondary_(true) {}
+  alps_layer_pair(Layer &p, Layer &s) noexcept : primary_(&p), secondary_(&s) {}
 
   /// \return number of exposed layers (1 or 2)
   [[nodiscard]] constexpr std::size_t size() const noexcept
   {
-    return 1 + static_cast<std::size_t>(has_secondary_);
+    return secondary_ ? 2 : 1;
   }
 
   /// \return `true` if a secondary layer is present
   [[nodiscard]] constexpr bool has_secondary() const noexcept
   {
-    return has_secondary_;
-  }
-
-  /// \return iterator to the first exposed layer reference
-  [[nodiscard]] constexpr auto begin() const noexcept
-  {
-    return layers_.begin();
-  }
-
-  /// \return iterator one past the last exposed layer reference
-  [[nodiscard]] constexpr auto end() const noexcept
-  {
-    return layers_.begin() + static_cast<std::ptrdiff_t>(size());
+    return secondary_ != nullptr;
   }
 
   /// \return the primary layer
   [[nodiscard]] constexpr Layer &primary() const noexcept
   {
-    return layers_[0].get();
+    return *primary_;
   }
 
   /// \return the secondary layer
@@ -100,7 +76,7 @@ public:
   [[nodiscard]] constexpr Layer &secondary() const noexcept
   {
     Expects(has_secondary());
-    return layers_[1].get();
+    return *secondary_;
   }
 
   /// Picks a layer at random.
@@ -109,7 +85,7 @@ public:
   /// \return          either `primary()` (with probability `p_pri`) or
   ///                  `secondary()` (with probability `1 - p_pri`)
   ///
-  /// \pre `0.0 < p_pri && p_pri <= 1.0`.
+  /// \pre `0.0 <= p_pri && p_pri <= 1.0`.
   ///
   /// \note
   /// If no secondary layer is present, this function always returns
@@ -117,19 +93,13 @@ public:
   [[nodiscard]] Layer &random(double p_pri) const
   {
     Expects(in_0_1(p_pri));
-    return !has_secondary_ || random::boolean(p_pri) ? primary() : secondary();
+    return !secondary_ || random::boolean(p_pri) ? primary() : secondary();
   }
 
 private:
-  std::array<std::reference_wrapper<Layer>, 2> layers_;
-  bool has_secondary_ {false};
+  Layer *primary_;
+  Layer *secondary_ {nullptr};
 };
-
-template<class Layer>
-alps_layer_pair(Layer &) -> alps_layer_pair<Layer>;
-
-template<class Layer>
-alps_layer_pair(Layer &, Layer &) -> alps_layer_pair<Layer>;
 
 template<class Layer>
 alps_layer_pair(const Layer &) -> alps_layer_pair<const Layer>;

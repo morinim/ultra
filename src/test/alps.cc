@@ -10,9 +10,6 @@
  *  You can obtain one at http://mozilla.org/MPL/2.0/
  */
 
-#include <cstdlib>
-#include <iostream>
-
 #include "kernel/alps.h"
 #include "kernel/layered_population.h"
 #include "kernel/gp/individual.h"
