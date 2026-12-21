@@ -176,8 +176,7 @@ symbol *symbol_set::insert(std::unique_ptr<symbol> new_sym, weight_t w)
   if (category >= views_.size())
     views_.resize(category + 1);
 
-  const internal::w_symbol ws(s, w);
-  views_[category].insert(ws);
+  views_[category].insert(internal::w_symbol{s, w});
 
   return s;
 }
@@ -225,9 +224,9 @@ std::set<symbol::category_t> symbol_set::categories_missing_terminal() const
 {
   std::set<symbol::category_t> missing;
 
-  for (const auto &e : symbols_)
-    if (const auto *f = get_if<function>(e.sym.get()))
-      for (const auto c : f->categories())
+  for (const auto &v : views_)
+    for (const auto &ws : v.functions)
+      for (auto c : static_cast<const function *>(ws.sym)->categories())
         if (!terminals(c))
           missing.insert(c);
 
@@ -240,9 +239,9 @@ std::set<symbol::category_t> symbol_set::categories_missing_terminal() const
 ///
 bool symbol_set::enough_terminals() const noexcept
 {
-  for (const auto &e : symbols_)
-    if (const auto *f = get_if<function>(e.sym.get()))
-      for (const auto c : f->categories())
+  for (const auto &v : views_)
+    for (const auto &ws : v.functions)
+      for (auto c : static_cast<const function *>(ws.sym)->categories())
         if (!terminals(c))
           return false;
 
@@ -318,9 +317,6 @@ value_t symbol_set::random_argument(std::size_t address_sup,
 ///
 /// \param[in] s a symbol
 /// \return      the weight of `s`
-///
-/// \pre `s` must be a symbol previously inserted into this symbol set, or
-///          at least have a category valid for this set
 ///
 symbol_set::weight_t symbol_set::weight(const symbol &s) const
 {

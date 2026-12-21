@@ -74,11 +74,8 @@ private:
 
 
 // A collection is a structured-view of a specific category.
-class collection
+struct collection
 {
-public:
-  collection() = default;
-
   [[nodiscard]] bool is_valid() const;
 
   void insert(const w_symbol &);
