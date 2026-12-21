@@ -19,9 +19,11 @@
 #include <algorithm>
 #include <concepts>
 #include <initializer_list>
+#include <iosfwd>
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace ultra
 {
@@ -41,9 +43,6 @@ struct w_symbol
   [[nodiscard]] bool operator==(const w_symbol &) const noexcept = default;
 
   const symbol *sym;
-
-  /// Used by the symbol_set::roulette method to control the probability of
-  /// selection.
   weight_t weight;
 };
 
@@ -51,13 +50,12 @@ struct w_symbol
 class sum_container
 {
 public:
-  explicit sum_container(std::string);
+  sum_container() = default;
 
   void insert(const w_symbol &);
 
   [[nodiscard]] std::size_t size() const noexcept;
 
-  [[nodiscard]] auto begin() noexcept { return elems_.begin(); }
   [[nodiscard]] auto begin() const noexcept { return elems_.begin(); }
   [[nodiscard]] auto end() const noexcept { return elems_.end(); }
 
@@ -72,28 +70,21 @@ private:
 
   // Sum of the weights of the symbols in the container.
   w_symbol::weight_t sum_ {0};
-
-  std::string name_;
 };
 
 
-// A collection is a structured-view on `symbols_` or on a subset of
-// `symbols_` (e.g. only on symbols of a specific category).
+// A collection is a structured-view of a specific category.
 class collection
 {
 public:
-  explicit collection(std::string = "");
+  collection() = default;
 
   [[nodiscard]] bool is_valid() const;
 
   void insert(const w_symbol &);
 
-  sum_container       all {"all"};
-  sum_container functions {"functions"};
-  sum_container terminals {"terminals"};
-
-private:
-  std::string name_;
+  sum_container functions;
+  sum_container terminals;
 };
 
 }  // namespace internal
@@ -131,8 +122,7 @@ public:
 
   template<std::derived_from<function> F, weight_t W = default_weight,
            std::convertible_to<symbol::category_t> C = symbol::category_t>
-  std::add_pointer_t<F> insert(symbol::category_t,
-                               std::initializer_list<C>);
+  std::add_pointer_t<F> insert(symbol::category_t, std::initializer_list<C>);
 
   template<std::derived_from<function> F, weight_t W = default_weight,
            std::convertible_to<symbol::category_t> C = symbol::category_t>
@@ -145,21 +135,15 @@ public:
     symbol::category_t = symbol::default_category) const noexcept;
   [[nodiscard]] std::size_t terminals(
     symbol::category_t = symbol::default_category) const noexcept;
-  [[nodiscard]] std::size_t variables(
-    symbol::category_t = symbol::default_category) const noexcept;
   template<Symbol S> [[nodiscard]] std::size_t count_if(
     symbol::category_t = symbol::default_category) const noexcept;
 
   // ---- Lookup / symbol access ----
   [[nodiscard]] value_t random_argument(
     std::size_t, symbol::category_t, double) const;
-  [[nodiscard]] const symbol *roulette(
-    symbol::category_t = symbol::default_category) const;
   [[nodiscard]] const function *roulette_function(
     symbol::category_t = symbol::default_category) const;
   [[nodiscard]] value_t roulette_terminal(
-    symbol::category_t = symbol::default_category) const;
-  [[nodiscard]] const symbol *roulette_free(
     symbol::category_t = symbol::default_category) const;
 
   [[nodiscard]] const symbol *decode(symbol::opcode_t) const;
@@ -179,13 +163,16 @@ public:
   friend std::ostream &operator<<(std::ostream &, const symbol_set &);
 
 private:
-  // This is the real, raw repository of symbols (it owns/stores the symbols).
-  std::vector<std::unique_ptr<symbol>> symbols_ {};
+  struct entry
+  {
+    std::unique_ptr<symbol> sym;
+    weight_t weight;
+  };
 
-  // The last element of the vector contains the category-agnostic view of
-  // symbols:
-  // - `views_.back().all.size()` is equal to the total number of symbols
-  // - `views_[0].all.size()` is the number of symbols in category `0`
+  // This is the real, raw repository of symbols (it owns/stores the symbols).
+  std::vector<entry> symbols_ {};
+
+  // `views_[i].terminals.size()` is the number of terminals in category `i`.
   std::vector<internal::collection> views_ {};
 };
 
@@ -208,7 +195,11 @@ std::size_t symbol_set::count_if(symbol::category_t c) const noexcept
       views_[c].terminals, [](const auto &ws) { return is<S>(ws.sym); });
   else
     return std::ranges::count_if(
-      views_[c].all, [](const auto &ws) { return is<S>(ws.sym); });
+      symbols_,
+      [c](const auto &e)
+      {
+        return e.sym->category() == c && is<S>(e.sym.get());
+      });
 }
 
 ///

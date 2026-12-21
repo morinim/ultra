@@ -14,6 +14,8 @@
 #include "kernel/random.h"
 #include "utility/log.h"
 
+#include <numeric>
+
 namespace ultra
 {
 
@@ -37,11 +39,6 @@ bool is_function(const w_symbol &ws)
 }
 
 // ****************************** sum_container  ******************************
-sum_container::sum_container(std::string n) : name_(std::move(n))
-{
-  Expects(!name_.empty());
-}
-
 w_symbol::weight_t sum_container::sum() const noexcept
 {
   return sum_;
@@ -60,10 +57,11 @@ std::size_t sum_container::size() const noexcept
 // weight) so the selection algorithm would run faster.
 void sum_container::insert(const w_symbol &ws)
 {
-  elems_.push_back(ws);
+  const auto pos(std::ranges::upper_bound(elems_, ws.weight,
+                                          std::ranges::greater{},
+                                          &w_symbol::weight));
+  elems_.insert(pos, ws);
   sum_ += ws.weight;
-
-  std::ranges::sort(*this, std::ranges::greater{}, &w_symbol::weight);
 }
 
 // Extracts a random symbol from the collection.
@@ -101,26 +99,18 @@ bool sum_container::is_valid() const
 
   if (check_sum != sum())
   {
-    ultraERROR("{}: incorrect cached sum of weights (stored: {}, correct: {})",
-                 name_, sum(), check_sum);
+    ultraERROR("Incorrect cached sum of weights (stored: {}, correct: {})",
+               sum(), check_sum);
     return false;
   }
 
-  return true;
+  return std::ranges::is_sorted(elems_, std::ranges::greater{},
+                                &w_symbol::weight);
 }
 
 // ****************************** collection  ******************************
-/// New empty collection.
-//
-/// \param[in] n name of the collection
-collection::collection(std::string n) : name_(std::move(n))
-{
-}
-
 void collection::insert(const w_symbol &ws)
 {
-  all.insert(ws);
-
   if (is_terminal(ws))
     terminals.insert(ws);
   else if (is_function(ws))
@@ -132,11 +122,8 @@ void collection::insert(const w_symbol &ws)
 ///
 bool collection::is_valid() const
 {
-  if (!all.is_valid() || !functions.is_valid() || !terminals.is_valid())
-  {
-    ultraERROR("(inside {})", name_);
+  if (!functions.is_valid() || !terminals.is_valid())
     return false;
-  }
 
   if (!std::ranges::all_of(functions, internal::is_function))
     return false;
@@ -144,54 +131,7 @@ bool collection::is_valid() const
   if (!std::ranges::all_of(terminals, internal::is_terminal))
     return false;
 
-  std::size_t others(0);
-  for (const auto &s : all)
-    if (is_terminal(s))
-    {
-      if (!std::ranges::contains(terminals, s))
-      {
-        ultraERROR("{}: terminal {} badly stored", name_, s.sym->name());
-        return false;
-      }
-    }
-    else if (is_function(s))
-    {
-      if (!std::ranges::contains(functions, s))
-      {
-        ultraERROR("{}: function {} badly stored", name_, s.sym->name());
-        return false;
-      }
-    }
-    else
-      ++others;
-
-  const auto ssize(all.size());
-
-  if (ssize < functions.size())
-  {
-    ultraERROR("{}: wrong function set size (more than symbol set)", name_);
-    return false;
-  }
-
-  if (ssize < terminals.size())
-  {
-    ultraERROR("{}: wrong terminal set size (more than symbol set)", name_);
-    return false;
-  }
-
-  // The condition:
-  //
-  //     if (ssize && !terminals.size())
-  //     {
-  //       ultraERROR("{}: no terminal in the symbol set", name_);
-  //       return false;
-  //     }
-  //
-  // must be satisfied when symbol_set is completely populated.
-  // Since we don't want to enforce a particular insertion order (i.e.
-  // terminals before functions), we cannot perform the check here.
-
-  return ssize == functions.size() + terminals.size() + others;
+  return true;
 }
 
 }  // namespace internal
@@ -221,9 +161,9 @@ symbol *symbol_set::insert(std::unique_ptr<symbol> new_sym, weight_t w)
 {
   Expects(new_sym);
 
-  symbols_.push_back(std::move(new_sym));
+  symbols_.push_back({std::move(new_sym), w});
 
-  auto *s(symbols_.back().get());
+  auto *s(symbols_.back().sym.get());
 
   auto category(s->category());
   if (category == symbol::undefined_category)
@@ -233,9 +173,8 @@ symbol *symbol_set::insert(std::unique_ptr<symbol> new_sym, weight_t w)
   }
 
   // Add possibly missing collections.
-  for (symbol::category_t i(views_.size()); i <= category; ++i)
-    views_.emplace_back("Collection " + std::to_string(i));
-  assert(category < views_.size());
+  if (category >= views_.size())
+    views_.resize(category + 1);
 
   const internal::w_symbol ws(s, w);
   views_[category].insert(ws);
@@ -244,7 +183,7 @@ symbol *symbol_set::insert(std::unique_ptr<symbol> new_sym, weight_t w)
 }
 
 ///
-/// \return number of categories in the symbol set (`>= 1`)
+/// \return number of categories in the symbol set
 ///
 symbol::category_t symbol_set::categories() const noexcept
 {
@@ -284,20 +223,13 @@ std::size_t symbol_set::terminals(symbol::category_t c) const noexcept
 ///
 std::set<symbol::category_t> symbol_set::categories_missing_terminal() const
 {
-  if (views_.empty())
-    return {};
-
-  std::set<symbol::category_t> need;
-
-  for (const auto &s : symbols_)
-    if (const auto *f = get_if<function>(s.get()))
-      need.insert(f->categories().begin(), f->categories().end());
-
   std::set<symbol::category_t> missing;
 
-  for (const auto &i : need)
-    if (i >= categories() || !terminals(i))
-      missing.insert(i);
+  for (const auto &e : symbols_)
+    if (const auto *f = get_if<function>(e.sym.get()))
+      for (const auto c : f->categories())
+        if (!terminals(c))
+          missing.insert(c);
 
   return missing;
 }
@@ -308,7 +240,13 @@ std::set<symbol::category_t> symbol_set::categories_missing_terminal() const
 ///
 bool symbol_set::enough_terminals() const noexcept
 {
-  return categories_missing_terminal().empty();
+  for (const auto &e : symbols_)
+    if (const auto *f = get_if<function>(e.sym.get()))
+      for (const auto c : f->categories())
+        if (!terminals(c))
+          return false;
+
+  return true;
 }
 
 ///
@@ -323,36 +261,6 @@ const terminal *symbol_set::front_terminal(symbol::category_t c) const
   Expects(terminals(c) > 0);
 
   return static_cast<const terminal *>(views_[c].terminals.begin()->sym);
-}
-
-///
-/// Extracts a random symbol from the symbol set without bias between terminals
-/// and functions.
-///
-/// \param[in] c a category
-/// \return      a random symbol of category `c`
-///
-/// \attention
-/// - \f$P(terminal) = P(function) = 1/2\f$
-/// - \f$P(terminal_i|terminal) = \frac{w_i}{\sum_{t \in terminals} w_t}\f$
-/// - \f$P(function_i|function) = \frac{w_i}{\sum_{f \in functions} w_f}\f$
-///
-/// \note
-/// If all symbols have the same probability to appear into a chromosome, there
-/// could be some problems.
-/// For instance, if our problem has many variables (let's say 100) and the
-/// function set has only 4 symbols we cannot get too complex trees because the
-/// functions have a reduced chance to appear in the chromosome.
-///
-const symbol *symbol_set::roulette(symbol::category_t c) const
-{
-  Expects(c < categories());
-  Expects(terminals(c) > 0);
-
-  if (functions(c) > 0 && random::boolean())
-    return views_[c].functions.roulette();
-
-  return views_[c].terminals.roulette();
 }
 
 ///
@@ -408,26 +316,6 @@ value_t symbol_set::random_argument(std::size_t address_sup,
 }
 
 ///
-/// Extracts a random symbol from the symbol set.
-///
-/// \param[in] c a category
-/// \return      a random symbol of category `c`
-///
-/// \attention
-/// Given \f$S_t = \sum_{i \in terminals} {w_i}\f$ and
-/// \f$S_f = \sum_{i \in functions} {w_i}\f$ we have:
-/// - \f$P(terminal_i|terminal) = \frac {w_i} {S_t}\f$
-/// - \f$P(function_i|function) = \frac {w_i} {S_f}\f$
-/// - \f$P(terminal) = \frac {S_t} {S_t + S_f}\f$
-/// - \f$P(function) = \frac {S_f} {S_t + S_f}\f$
-///
-const symbol *symbol_set::roulette_free(symbol::category_t c) const
-{
-  Expects(c < categories());
-  return views_[c].all.roulette();
-}
-
-///
 /// \param[in] s a symbol
 /// \return      the weight of `s`
 ///
@@ -436,9 +324,9 @@ const symbol *symbol_set::roulette_free(symbol::category_t c) const
 ///
 symbol_set::weight_t symbol_set::weight(const symbol &s) const
 {
-  for (const auto &ws : views_[s.category()].all)
-    if (ws.sym == &s)
-      return ws.weight;
+  for (const auto &e : symbols_)
+    if (e.sym.get() == &s)
+      return e.weight;
 
   return 0;
 }
@@ -451,8 +339,8 @@ symbol_set::weight_t symbol_set::weight(const symbol &s) const
 const symbol *symbol_set::decode(symbol::opcode_t opcode) const
 {
   for (const auto &s : symbols_)
-    if (s->opcode() == opcode)
-      return s.get();
+    if (s.sym->opcode() == opcode)
+      return s.sym.get();
 
   return nullptr;
 }
@@ -472,8 +360,8 @@ const symbol *symbol_set::decode(const std::string &dex) const
   Expects(!dex.empty());
 
   for (const auto &s : symbols_)
-    if (s->name() == dex)
-      return s.get();
+    if (s.sym->name() == dex)
+      return s.sym.get();
 
   return nullptr;
 }
@@ -483,13 +371,67 @@ const symbol *symbol_set::decode(const std::string &dex) const
 ///
 bool symbol_set::is_valid() const
 {
+  if (!std::ranges::all_of(views_, [](const auto &v) { return v.is_valid(); }))
+    return false;
+
+  std::size_t others(0);
+  for (const auto &e : symbols_)
+  {
+    if (!e.sym || !e.sym->is_valid())
+    {
+      ultraERROR("Invalid symbol in symbol_set");
+      return false;
+    }
+
+    const auto c(e.sym->category());
+    if (c >= categories())
+    {
+      ultraERROR("Symbol {} has invalid category {}", e.sym->name(), c);
+      return false;
+    }
+
+    const internal::w_symbol ws(e.sym.get(), e.weight);
+    if (is<terminal>(ws.sym))
+    {
+      if (!std::ranges::contains(views_[c].terminals, ws))
+      {
+        ultraERROR("Terminal {} badly stored in category {}", e.sym->name(), c);
+        return false;
+      }
+    }
+    else if (is<function>(ws.sym))
+    {
+      if (!std::ranges::contains(views_[c].functions, ws))
+      {
+        ultraERROR("Function {} badly stored in category {}", e.sym->name(), c);
+        return false;
+      }
+    }
+    else
+      ++others;
+  }
+
+  const auto indexed(std::accumulate(
+                       views_.begin(), views_.end(), 0uz,
+                       [](std::size_t sum, const auto &v)
+                       {
+                         return sum + v.functions.size() + v.terminals.size();
+                       }));
+
+  if (indexed + others != symbols_.size())
+  {
+    ultraERROR("Mismatch between symbols_ ({}) and views_ ({} + {})",
+               symbols_.size(), indexed, others);
+    return false;
+  }
+
   if (!enough_terminals())
   {
     ultraERROR("Symbol set doesn't contain enough symbols");
     return false;
   }
 
-  return std::ranges::all_of(views_, [](const auto &v) {return v.is_valid();});
+  return true;
 }
 
 ///
@@ -508,9 +450,9 @@ std::ostream &operator<<(std::ostream &o, const symbol_set &ss)
 {
   for (const auto &s : ss.symbols_)
   {
-    o << s->name();
+    o << s.sym->name();
 
-    if (const auto *f = get_if<function>(s.get()))
+    if (const auto *f = get_if<function>(s.sym.get()))
     {
       o << '(' << f->param_category(0);
       for (std::size_t j(1); j < f->arity(); ++j)
@@ -518,9 +460,8 @@ std::ostream &operator<<(std::ostream &o, const symbol_set &ss)
       o << ')';
     }
 
-    o << " -> " << s->category() << " (opcode " << s->opcode()
-      << ", weight "
-      << ss.weight(*s) << ")\n";
+    o << " -> " << s.sym->category() << " (opcode " << s.sym->opcode()
+      << ", weight " << s.weight << ")\n";
   }
 
   return o;
