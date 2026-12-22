@@ -57,9 +57,10 @@ namespace ultra
 /// \remark
 /// This is a low-level strategy interface. It does not tune or complete
 /// `problem::params` before using them. Callers that invoke strategies directly
-/// must ensure the parameters are already valid for that strategy. The usual public
-/// entry point is `search`, which fills generic defaults, applies strategy defaults,
-/// and preserves user-specified values before running evolution.
+/// must ensure the parameters are already valid for that strategy. The usual
+/// public entry point is `search`, which fills generic defaults, applies
+/// strategy defaults, and preserves user-specified values before running
+/// evolution.
 ///
 template<Evaluator E>
 class evolution_strategy
@@ -107,6 +108,11 @@ public:
 
 protected:
   evolution_strategy(const problem &, E &);
+
+  template<LayeredPopulation P>
+  [[nodiscard]] auto operations(
+    this const auto &, P &, typename P::layer_iter,
+    const evolution_status<individual_t, fitness_t> &);
 
   template<LayeredPopulation P>
   [[nodiscard]] static bool valid_layer(P &, typename P::layer_iter);
@@ -204,9 +210,8 @@ public:
 
   template<SizedRandomAccessPopulation P> [[nodiscard]] auto operations(
     P &, const evolution_status<individual_t, fitness_t> &) const;
-  template<LayeredPopulation P> [[nodiscard]] auto operations(
-    P &, typename P::layer_iter,
-    const evolution_status<individual_t, fitness_t> &) const;
+
+  using evolution_strategy<E>::operations;
 
 private:
   const selection::tournament<E>   select_;
@@ -234,9 +239,7 @@ public:
   template<SizedRandomAccessPopulation P> [[nodiscard]] auto operations(
     P &, const evolution_status<individual_t, fitness_t> &) const;
 
-  template<LayeredPopulation P> [[nodiscard]] auto operations(
-    P &, typename P::layer_iter,
-    const evolution_status<individual_t, fitness_t> &) const;
+  using evolution_strategy<E>::operations;
 
 private:
   const selection::de      select_ {};

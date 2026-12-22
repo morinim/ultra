@@ -37,6 +37,33 @@ evolution_strategy<E>::evolution_strategy(const problem &prob, E &eva)
 {
 }
 
+///
+/// Assembles an evolutionary step for a layer of a layered population.
+///
+/// \tparam P    population type
+///
+/// \param[in] self            strategy instance
+/// \param[in] pop             the population
+/// \param[in] iter            iterator to the active layer
+/// \param[in] starting_status evolutionary status snapshot
+/// \return                    a callable performing one evolutionary step
+///
+/// Adapts a single-layer `operations()` overload to a layered population by
+/// validating `iter` and forwarding `*iter` to the derived strategy.
+///
+/// \note No cross-layer interaction occurs.
+///
+template<Evaluator E>
+template<LayeredPopulation P>
+auto evolution_strategy<E>::operations(
+  this const auto &self,
+  [[maybe_unused]] P &pop, typename P::layer_iter iter,
+  const evolution_status<individual_t, fitness_t> &starting_status)
+{
+  Expects(valid_layer(pop, iter));
+  return self.operations(*iter, starting_status);
+}
+
 template<Evaluator E>
 template<LayeredPopulation P>
 bool evolution_strategy<E>::valid_layer(P &pop, typename P::layer_iter iter)
@@ -413,31 +440,6 @@ auto std_es<E>::operations(
     };
 }
 
-///
-/// Assembles a standard evolutionary step for a layered population.
-///
-/// \tparam P population type
-///
-/// \param[in] pop             the population
-/// \param[in] iter            iterator to the active layer
-/// \param[in] starting_status evolutionary status snapshot
-/// \return                    a callable performing one evolutionary step
-///
-/// \see operations() for linear populations.
-///
-/// \note No cross-layer interaction occurs.
-///
-template<Evaluator E>
-template<LayeredPopulation P>
-auto std_es<E>::operations(
-  [[maybe_unused]] P &pop, typename P::layer_iter iter,
-  const evolution_status<individual_t, fitness_t> &starting_status) const
-{
-  Expects(this->valid_layer(pop, iter));
-
-  return operations(*iter, starting_status);
-}
-
 template<Evaluator E>
 de_es<E>::de_es(const problem &prob, E &eva)
   : evolution_strategy<E>(prob, eva),
@@ -475,31 +477,6 @@ auto de_es<E>::operations(
       const auto offspring(this->recombine_(selected));
       this->replace_(selected.target, offspring, status);
     };
-}
-
-///
-/// Assembles a differential evolution step for a layered population.
-///
-/// \tparam P population type
-///
-/// \param[in] pop             the population
-/// \param[in] iter            iterator to the active layer
-/// \param[in] starting_status evolutionary status snapshot
-/// \return                    a callable performing one DE step
-///
-/// \see operations() for linear populations.
-///
-/// \note Replacement is performed on the selected target only.
-///
-template<Evaluator E>
-template<LayeredPopulation P>
-auto de_es<E>::operations(
-  [[maybe_unused]] P &pop, typename P::layer_iter iter,
-  const evolution_status<individual_t, fitness_t> &starting_status) const
-{
-  Expects(this->valid_layer(pop, iter));
-
-  return operations(*iter, starting_status);
 }
 
 #endif  // include guard
