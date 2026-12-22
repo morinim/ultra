@@ -14,7 +14,7 @@
 #define      ULTRA_EVOLUTION_H
 
 #include "kernel/console_reporter.h"
-#include "kernel/evolution_callbacks.h"
+#include "kernel/evolution_config.h"
 #include "kernel/evolution_reporting.h"
 #include "kernel/evolution_strategy.h"
 #include "kernel/layered_population.h"
@@ -26,7 +26,6 @@
 
 #include <atomic>
 #include <future>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -72,7 +71,7 @@ struct progress_tracker;
 /// - per-generation callbacks;
 /// - shake functions;
 /// - logging facilities;
-/// - user stop predicates and external stop sources.
+/// - user stop predicates and external stop tokens.
 ///
 /// \see layered_population
 /// \see evolution_strategy
@@ -83,13 +82,10 @@ class evolution
 public:
   using individual_t = evaluator_individual_t<E>;
   using fitness_t = evaluator_fitness_t<E>;
-
-  using after_generation_callback_t =
-    ultra::after_generation_callback_t<individual_t, fitness_t>;
+  using evolution_config_t = evolution_config<individual_t, fitness_t>;
   using refinement_callback_t = ultra::refinement_callback_t<E>;
+
   using reporter_callback_t = ultra::reporter_callback_t<fitness_t>;
-  using on_new_best_callback_t =
-    ultra::on_new_best_callback_t<individual_t, fitness_t>;
 
   // ---- Constructor ----
   explicit evolution(const problem &, E &);
@@ -99,15 +95,10 @@ public:
   summary<individual_t, fitness_t> run();
 
   // ---- Callback and configuration methods ----
-  evolution &after_generation(after_generation_callback_t);
-  evolution &logger(search_log &);
+  evolution &config(evolution_config_t);
   evolution &refinement(refinement_callback_t);
   evolution &reporter(reporter_callback_t);
-  evolution &on_new_best(on_new_best_callback_t);
   evolution &shake_function(shake_function_callback_t);
-  evolution &stop_source(std::stop_source);
-  evolution &tag(const std::string &);
-  evolution &user_stop(user_stop_callback_t);
 
   // ---- Misc ----
   [[nodiscard]] bool is_valid() const;
@@ -133,15 +124,10 @@ private:
 
   shake_function_callback_t shake_ {};
 
-  after_generation_callback_t after_generation_callback_ {};
-  refinement_callback_t refinement_callback_ {};
-  user_stop_callback_t user_stop_callback_ {};
-
-  mutable search_log *search_log_ {nullptr};
-  std::stop_source external_stop_source_ {std::nostopstate};
-
-  std::string tag_ {};
   reporter_callback_t reporter_ {console_reporter{}};
+
+  evolution_config_t config_ {};
+  refinement_callback_t refinement_callback_ {};
 };
 
 #include "kernel/evolution.tcc"

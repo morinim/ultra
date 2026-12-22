@@ -24,6 +24,7 @@
 #include <atomic>
 #include <memory>
 #include <sstream>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
@@ -83,7 +84,7 @@ TEST_CASE("Search reports evolution and measurements to the same observer")
   }
 
   unsigned results {0};
-  s.tag("test").reporter([&, completed = 0u](const auto &snapshot) mutable
+  s.config({.tag = "test"}).reporter([&, completed = 0u](const auto &snapshot) mutable
   {
     CHECK(snapshot.tag == "test");
     if constexpr (requires { snapshot.event; })
@@ -104,7 +105,7 @@ TEST_CASE("Search reports evolution and measurements to the same observer")
 
   CHECK(s.run(2).runs() == 2);
   CHECK(results == 2);
-  CHECK(s.reporter({}).tag("silent").run().runs() == 1);
+  CHECK(s.reporter({}).config({.tag = "silent"}).run().runs() == 1);
   CHECK(results == 2);
 }
 
@@ -121,13 +122,17 @@ TEST_CASE("User stops through the search facade apply to each run")
 
   unsigned generations {0};
   bool stop {false};
-  src::search s(prob);
-  s.reporter({}).after_generation([&](const auto &, const auto &)
+  const auto count_generations([&](const auto &, const auto &)
   {
     ++generations;
     stop = true;
   });
-  s.user_stop([&] { return std::exchange(stop, false); });
+
+  src::search s(prob);
+  s.reporter({}).config({
+    .after_generation = count_generations,
+    .user_stop = [&] { return std::exchange(stop, false); }
+  });
 
   SUBCASE("Each run stops after its first generation")
   {
@@ -135,9 +140,27 @@ TEST_CASE("User stops through the search facade apply to each run")
     CHECK(generations == 2);
   }
 
+  SUBCASE("External cancellation stops the current run and skips later runs")
+  {
+    random::engine().seed(42);
+    std::stop_source source;
+    s.config({
+      .after_generation = [&](const auto &, const auto &)
+      {
+        ++generations;
+        source.request_stop();
+      },
+      .stop_token = source.get_token()
+    });
+
+    CHECK(s.run(2).runs() == 1);
+    CHECK(generations == 1);
+  }
+
   SUBCASE("Clearing the predicate restores the default")
   {
-    CHECK(s.user_stop({}).run(2).runs() == 2);
+    CHECK(s.config({.after_generation = count_generations}).run(2).runs()
+          == 2);
     CHECK(generations == 4);
   }
 }
@@ -339,6 +362,16 @@ TEST_CASE("Refinement callback dispatches by problem type")
     s.run(1);
 
     CHECK(called);
+
+    called = false;
+    bool after_gen_called(false);
+    s.reporter({}).config({
+      .after_generation = [&](const auto &, const auto &)
+                          { after_gen_called = true; }
+    }).run(1);
+
+    CHECK(called);
+    CHECK(after_gen_called);
 
     s.refinement(
       [](gp::individual &,

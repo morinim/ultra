@@ -215,7 +215,7 @@ bool evolution<E>::should_stop() const
   Expects(planned_generations);
 
   return sum_.generation >= planned_generations
-         || (user_stop_callback_ && user_stop_callback_());
+         || (config_.user_stop && config_.user_stop());
 }
 
 ///
@@ -238,7 +238,7 @@ void evolution<E>::report(progress_event e,
 
   reporter_(
   {
-    .tag = tag_,
+    .tag = config_.tag,
     .event = e,
     .phase = pt.run_phase,
     .generation = sum_.generation,
@@ -250,24 +250,6 @@ void evolution<E>::report(progress_event e,
       (e == progress_event::completed) ? sum_.elapsed : pt.from_start.elapsed(),
     .fitness = f
   });
-}
-
-///
-/// Attaches a search logger.
-///
-/// \param[in] sl logger instance
-/// \return       reference to *this* object (fluent interface)
-///
-/// When set, the logger records snapshots of the population and summary data
-/// at the end of each generation.
-///
-/// \remark Logging is disabled by default.
-///
-template<Evaluator E>
-evolution<E> &evolution<E>::logger(search_log &sl)
-{
-  search_log_ = &sl;
-  return *this;
 }
 
 ///
@@ -287,26 +269,16 @@ evolution<E> &evolution<E>::reporter(reporter_callback_t f)
   return *this;
 }
 
+///
+/// Sets a callback function used to locally refine individuals.
+///
+/// \param[in] f refinement backend callback
+/// \return      reference to `*this` object (fluent interface)
+///
 template<Evaluator E>
 evolution<E> &evolution<E>::refinement(refinement_callback_t f)
 {
   refinement_callback_ = std::move(f);
-  return *this;
-}
-
-///
-/// Assigns an identification tag.
-///
-/// \param[in] t tag string
-/// \return      reference to *this* object (fluent interface)
-///
-/// The tag is used in progress reporting to distinguish multiple concurrent
-/// evolution instances.
-///
-template<Evaluator E>
-evolution<E> &evolution<E>::tag(const std::string &t)
-{
-  tag_ = t;
   return *this;
 }
 
@@ -328,58 +300,21 @@ evolution<E> &evolution<E>::shake_function(shake_function_callback_t f)
 }
 
 ///
-/// Registers a callback executed after each generation.
+/// Sets the evolution configuration.
 ///
-/// \param[in] f callback function
-/// \return      a reference to *this* object (fluent interface)
+/// \param[in] ec configuration settings
+/// \return       reference to `*this` object (fluent interface)
+///
+/// Replaces any previous configuration: fields omitted in `ec` revert to
+/// their defaults.
 ///
 template<Evaluator E>
-evolution<E> &evolution<E>::after_generation(after_generation_callback_t f)
+evolution<E> &evolution<E>::config(evolution_config_t ec)
 {
-  after_generation_callback_ = std::move(f);
-  return *this;
-}
+  Expects(!ec.logger || ec.logger->is_valid());
 
-template<Evaluator E>
-evolution<E> &evolution<E>::on_new_best(on_new_best_callback_t f)
-{
-  sum_.on_new_best(std::move(f));
-  return *this;
-}
+  config_ = std::move(ec);
 
-///
-/// Sets an external stop source.
-///
-/// \param[in] ss stop source
-/// \return       reference to *this* object (fluent interface)
-///
-/// Enables cooperative cancellation of the evolutionary process from another
-/// execution context.
-///
-template<Evaluator E>
-evolution<E> &evolution<E>::stop_source(std::stop_source ss)
-{
-  external_stop_source_ = ss;
-  return *this;
-}
-
-///
-/// Sets the predicate for stopping the current evolution.
-///
-/// \param[in] f predicate returning `true` to stop, or empty to disable polling
-/// \return      a reference to *this* object (fluent interface)
-///
-/// The thread executing `run()` polls the predicate before each generation
-/// and while waiting for evolution tasks. Polling is disabled by default.
-/// A user stop leaves the external stop source unchanged.
-///
-/// To restore the previous behaviour of pressing `.` to stop the current run,
-/// call `evo.user_stop([] { return ultra::console.user_stop(); });`.
-///
-template<Evaluator E>
-evolution<E> &evolution<E>::user_stop(user_stop_callback_t f)
-{
-  user_stop_callback_ = std::move(f);
   return *this;
 }
 
@@ -588,12 +523,15 @@ summary<typename evolution<E>::individual_t,
                            "Call parameters::init() (or use src::search) "
                            "before evolution::run().");
 
+  sum_.clear();
+  sum_.on_new_best(config_.on_new_best);
+
   std::stop_source source;
 
   // An external stop request immediately requests cancellation on the local
   // source.
   std::stop_callback external_stop_callback(
-    external_stop_source_.get_token(),
+    config_.stop_token,
     [&source] { source.request_stop(); });
 
   if (source.stop_requested())
@@ -718,12 +656,12 @@ summary<typename evolution<E>::individual_t,
     }
 
     sum_.az = analyzer(pop_, eva_);
-    if (search_log_)
-      search_log_->save_snapshot(pop_, sum_);
+    if (config_.logger)
+      config_.logger->save_snapshot(pop_, sum_);
 
     strategy.after_generation(pop_, sum_);  // strategy-specific bookkeeping
-    if (after_generation_callback_)
-      after_generation_callback_(pop_, sum_);
+    if (config_.after_generation)           // user specified
+      config_.after_generation(pop_, sum_);
 
     ++sum_.generation;
   }

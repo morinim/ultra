@@ -172,11 +172,19 @@ void run_live_report_worker(std::stop_token stoken,
 
     ultra::src::search s(prob);
     auto sl(rs::make_search_log(dataset, test.xml_summary));
-    s.logger(sl).stop_source(source);
+    ultra::src::search<>::evolution_config_t cfg
+    {
+      .logger = &sl,
+      .stop_token = source.get_token()
+    };
 
     if (multiple_tests)
-      s.tag(dataset.stem().string())
-       .reporter(console_reporter{console_reporter::mode::compact});
+    {
+      cfg.tag = dataset.stem().string();
+      s.reporter(console_reporter{console_reporter::mode::compact});
+    }
+
+    s.config(std::move(cfg));
 
     const auto stats(s.run(test.conf.runs, test.conf.threshold));
     test.activity->set(source.stop_requested() ? rs::task_state::cancelled

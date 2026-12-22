@@ -18,6 +18,10 @@
 #include "kernel/gp/src/problem.h"
 #include "kernel/search.h"
 
+#include <concepts>
+#include <optional>
+#include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace ultra::src
@@ -82,13 +86,10 @@ public:
   using individual_t = P;
   using fitness_t = double;
 
-  using after_generation_callback_t =
-    ultra::after_generation_callback_t<P, fitness_t>;
-  using on_training_new_best_callback_t =
-    ultra::on_new_best_callback_t<P, fitness_t>;
-
   using class_evaluator_t = gaussian_evaluator<P>;
   using reg_evaluator_t = rmae_evaluator<P>;
+
+  using evolution_config_t = ultra::evolution_config<P, fitness_t>;
 
   // ---- Constructor ----
   explicit search(problem &, metric_flags = metric_flags::accuracy);
@@ -100,14 +101,9 @@ public:
   [[nodiscard]] std::unique_ptr<basic_oracle> predictor(const P &) const;
 
   // ---- Hooks ----
-  search &after_generation(after_generation_callback_t);
-  search &logger(search_log &);
-  search &reporter(search_reporter<fitness_t>);
-  search &on_training_new_best(on_training_new_best_callback_t);
+  search &config(evolution_config_t);
   template<class F> search &refinement(F &&);
-  search &stop_source(std::stop_source);
-  search &tag(const std::string &);
-  search &user_stop(user_stop_callback_t);
+  search &reporter(search_reporter<fitness_t>);
 
   template<ValidationStrategy, class... Args>
   search &validation_strategy(Args && ...);

@@ -113,7 +113,7 @@ TEST_CASE_FIXTURE(fixture1, "Saving snapshots")
     logger.layers = search_log::default_layers_file;
     logger.population = search_log::default_population_file;
 
-    const auto sum(evo.logger(logger).run<alps_es>());
+    const auto sum(evo.config({.logger = &logger}).run<alps_es>());
 
     CHECK(!sum.best().empty());
     CHECK(eva(sum.best().ind) == doctest::Approx(sum.best().fit));
@@ -130,7 +130,7 @@ TEST_CASE_FIXTURE(fixture1, "Saving snapshots")
     logger.layers = search_log::default_layers_file;
     logger.population = {};
 
-    const auto sum(evo.logger(logger).run<alps_es>());
+    const auto sum(evo.config({.logger = &logger}).run<alps_es>());
 
     CHECK(!sum.best().empty());
     CHECK(eva(sum.best().ind) == doctest::Approx(sum.best().fit));
@@ -150,7 +150,7 @@ TEST_CASE_FIXTURE(fixture1, "Saving snapshots")
     logger.layers = lay;
     logger.population = pop;
 
-    const auto sum(evo.logger(logger).run<alps_es>());
+    const auto sum(evo.config({.logger = &logger}).run<alps_es>());
 
     CHECK(!sum.best().empty());
     CHECK(!dyn.str().empty());
@@ -171,7 +171,7 @@ TEST_CASE_FIXTURE(fixture1, "Saving snapshots")
     logger.layers = &lay;
     logger.population = &pop;
 
-    const auto sum(evo.logger(logger).run<alps_es>());
+    const auto sum(evo.config({.logger = &logger}).run<alps_es>());
 
     CHECK(!sum.best().empty());
     CHECK(!dyn.empty());

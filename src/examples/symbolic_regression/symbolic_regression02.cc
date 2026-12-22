@@ -52,12 +52,14 @@ int main()
 
   // This is a callback function invoked at the end of every generation and
   // useful to gather statistical data.
-  s.after_generation([](const auto &pop, const auto &)
-                     {
-                       for (const auto &i : pop)
-                         std::cout << out::python_language << i << '\n';
-                       std::cout << "--------------------------------------\n";
-                     });
+  s.config({
+    .after_generation = [](const auto &pop, const auto &)
+    {
+      for (const auto &i : pop)
+        std::cout << out::python_language << i << '\n';
+      std::cout << "--------------------------------------\n";
+    }
+  });
 
   const auto result(s.run());
 

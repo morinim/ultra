@@ -15,6 +15,7 @@
 
 #include "kernel/evaluator_proxy.h"
 #include "kernel/evolution.h"
+#include "kernel/evolution_config.h"
 #include "kernel/model_measurements.h"
 #include "kernel/problem.h"
 #include "kernel/search_log.h"
@@ -25,8 +26,6 @@
 #include <algorithm>
 #include <fstream>
 #include <memory>
-#include <string>
-#include <stop_token>
 #include <utility>
 
 namespace ultra
@@ -44,12 +43,8 @@ public:
   // ---- Member types ----
   using individual_t = evaluator_individual_t<E>;
   using fitness_t = evaluator_fitness_t<E>;
-  using after_generation_callback_t =
-    ultra::after_generation_callback_t<individual_t, fitness_t>;
-  using refinement_callback_t =
-    ultra::refinement_callback_t<evaluator_proxy<E>>;
-  using on_training_new_best_callback_t =
-    ultra::on_new_best_callback_t<individual_t, fitness_t>;
+  using evolution_config_t = evolution_config<individual_t, fitness_t>;
+  using refinement_callback_t = ultra::refinement_callback_t<evaluator_proxy<E>>;
 
   // ---- Constructor ----
   basic_search(problem &, E);
@@ -64,15 +59,9 @@ public:
     unsigned = 1, const model_measurements<fitness_t> & = {});
 
   // ---- Hooks ----
-  basic_search &after_generation(after_generation_callback_t);
-  basic_search &logger(search_log &) noexcept;
+  basic_search &config(evolution_config_t);
   basic_search &refinement(refinement_callback_t);
-  basic_search &on_training_new_best(on_training_new_best_callback_t);
-
   basic_search &reporter(search_reporter<fitness_t>);
-  basic_search &tag(const std::string &);
-  basic_search &stop_source(std::stop_source);
-  basic_search &user_stop(user_stop_callback_t);
 
   template<ValidationStrategy, class... Args>
   basic_search &validation_strategy(Args && ...);
@@ -96,11 +85,8 @@ protected:
 
   problem &prob_;  // problem we're working on
 
-  // Callback functions.
-  after_generation_callback_t after_generation_callback_ {};
+  evolution_config_t config_ {};
   refinement_callback_t refinement_callback_ {};
-  on_training_new_best_callback_t on_training_new_best_callback_ {};
-  user_stop_callback_t user_stop_callback_ {};
 
 private:
   // Template method of the `basic_search::run` member function.
@@ -108,9 +94,6 @@ private:
 
   bool load();
 
-  mutable search_log *search_log_ {nullptr};
-  std::stop_source stop_source_ {std::nostopstate};
-  std::string tag_ {};
   search_reporter<fitness_t> reporter_ {console_reporter{}};
 };  // class basic_search
 

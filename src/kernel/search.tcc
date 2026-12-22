@@ -64,76 +64,12 @@ basic_search<ES, E> &basic_search<ES, E>::reporter(search_reporter<fitness_t> r)
 }
 
 ///
-/// Set a stop source for performing cooperative task shutdown.
+/// Sets a callback function used to locally refine individuals.
 ///
-/// \param[in] ss stop source to issue a stop request
+/// \param[in] f refinement backend callback
 /// \return      a reference to *this* object (method chaining / fluent
 ///              interface)
 ///
-/// \note
-/// std::stop_source is copyable; the copies all share the same internal
-/// stop-state (along with any stop_tokens created from them). So there's no
-/// reason to pass them by reference.
-///
-template<template<class> class ES, Evaluator E>
-basic_search<ES, E> &basic_search<ES, E>::stop_source(std::stop_source ss)
-{
-  stop_source_ = ss;
-  return *this;
-}
-
-///
-/// Sets the user stop predicate copied to each evolution.
-///
-/// \param[in] f predicate returning `true` to stop only the current run,
-///              or empty to disable polling (the default)
-/// \return      a reference to *this* object
-///
-/// To restore the previous behaviour of pressing `.` to stop the current run,
-/// call `s.user_stop([] { return ultra::console.user_stop(); });`.
-///
-template<template<class> class ES, Evaluator E>
-basic_search<ES, E> &basic_search<ES, E>::user_stop(user_stop_callback_t f)
-{
-  user_stop_callback_ = std::move(f);
-  return *this;
-}
-
-///
-/// Sets the search/evolution logger.
-///
-/// \param[in] sl logger
-/// \return      a reference to *this* object (method chaining / fluent
-///              interface)
-///
-/// \remark
-/// Logger must be set before calling `run`. By default, data logging is
-/// disabled.
-///
-template<template<class> class ES, Evaluator E>
-basic_search<ES, E> &basic_search<ES, E>::logger(search_log &sl) noexcept
-{
-  search_log_ = &sl;
-  return *this;
-}
-
-///
-/// Sets the identification tag for this object.
-///
-/// \param[in] t identification tag
-/// \return      a reference to *this* object (method chaining / fluent
-///              interface)
-///
-/// The tag is used to identify this object when multiple searches are
-/// performed in parallel.
-///
-template<template<class> class ES, Evaluator E>
-basic_search<ES, E> &basic_search<ES, E>::tag(const std::string &t)
-{
-  tag_ = t;
-  return *this;
-}
-
 template<template<class> class ES, Evaluator E>
 basic_search<ES, E> &basic_search<ES, E>::refinement(refinement_callback_t f)
 {
@@ -142,32 +78,21 @@ basic_search<ES, E> &basic_search<ES, E>::refinement(refinement_callback_t f)
 }
 
 ///
-/// Sets a callback function executed at the end of every generation.
+/// Sets the evolution configuration.
 ///
-/// \param[in] f callback function
-/// \return      a reference to *this* object (method chaining / fluent
-///              interface)
+/// \param[in] ec configuration settings
+/// \return       reference to `*this` object (method chaining / fluent
+///               interface)
+///
+/// Replaces any previous configuration: fields omitted in `ec` revert to
+/// their defaults.
 ///
 template<template<class> class ES, Evaluator E>
-basic_search<ES, E> &basic_search<ES, E>::after_generation(
-  after_generation_callback_t f)
+basic_search<ES, E> &basic_search<ES, E>::config(evolution_config_t ec)
 {
-  after_generation_callback_ = std::move(f);
-  return *this;
-}
+  Expects(!ec.logger || ec.logger->is_valid());
 
-///
-/// Hook invoked whenever the evolution discovers a new training-set best.
-///
-/// \param[in] f callback function
-/// \return      a reference to *this* object (method chaining / fluent
-///              interface)
-///
-template<template<class> class ES, Evaluator E>
-basic_search<ES, E> &basic_search<ES, E>::on_training_new_best(
-  on_training_new_best_callback_t f)
-{
-  on_training_new_best_callback_ = std::move(f);
+  config_ = std::move(ec);
   return *this;
 }
 
@@ -221,7 +146,7 @@ basic_search<ES, E>::run(unsigned n,
   shake_function_callback_t shake([this](unsigned g) { return vs_->shake(g); });
   search_stats<individual_t, fitness_t> stats;
 
-  for (unsigned r(0); r < n && !stop_source_.stop_requested(); ++r)
+  for (unsigned r(0); r < n && !config_.stop_token.stop_requested(); ++r)
   {
     if (prob_.params.common_random_numbers)
       ultra::random::engine().seed(r + 1); // deterministic sequence per run
@@ -230,16 +155,10 @@ basic_search<ES, E>::run(unsigned n,
       invalidate_cache_if_supported(eva_);
 
     evolution evo(prob_, eva_);
-    if (search_log_)
-      evo.logger(*search_log_);
     evo.reporter(reporter_.progress)
-       .after_generation(after_generation_callback_)
-       .on_new_best(on_training_new_best_callback_)
+       .config(config_)
        .refinement(refinement_callback_)
-       .shake_function(shake)
-       .stop_source(stop_source_)
-       .user_stop(user_stop_callback_)
-       .tag(tag_);
+       .shake_function(shake);
 
     const auto run_summary(evo.template run<ES>());
 
@@ -247,7 +166,7 @@ basic_search<ES, E>::run(unsigned n,
     {
       search_snapshot<fitness_t> snapshot
       {
-        .tag = tag_,
+        .tag = config_.tag,
         .run = r,
         .measurements = {calculate_metrics(prg)}
       };
@@ -262,8 +181,8 @@ basic_search<ES, E>::run(unsigned n,
       stats.update(prg, snapshot.measurements.back(), run_summary.elapsed);
     }
 
-    if (search_log_)
-      search_log_->save_summary(stats, threshold);
+    if (config_.logger)
+      config_.logger->save_summary(stats, threshold);
   }
 
   return stats;

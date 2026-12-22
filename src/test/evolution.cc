@@ -13,6 +13,7 @@
 #include "kernel/evolution.h"
 #include "kernel/de/individual.h"
 #include "kernel/gp/individual.h"
+#include "kernel/random.h"
 
 #include "test/fixture1.h"
 #include "test/fixture4.h"
@@ -83,7 +84,8 @@ TEST_CASE_FIXTURE(fixture1, "Reporter configuration and snapshot ownership")
   std::vector<evolution_snapshot<double>> snapshots;
   {
     evolution evo(prob, eva);
-    evo.tag("iris").reporter([](const auto &) { FAIL("Replaced reporter"); });
+    evo.config({.tag = "iris"})
+       .reporter([](const auto &) { FAIL("Replaced reporter"); });
 
     SUBCASE("Replacing the reporter preserves the tag")
     {
@@ -98,7 +100,7 @@ TEST_CASE_FIXTURE(fixture1, "Reporter configuration and snapshot ownership")
     }
 
     evo.run<std_es>();
-    evo.tag("wine");
+    evo.config({.tag = "wine"});
   }
 
   REQUIRE(!snapshots.empty());
@@ -162,7 +164,9 @@ TEST_CASE_FIXTURE(fixture1,
 
   evolution evo(prob, eva);
   evo.reporter([](const auto &) { FAIL("Unexpected progress notification"); });
-  const auto sum(evo.stop_source(source).run<cancellation_probe_strategy>());
+  const auto sum(
+    evo.config({.stop_token = source.get_token()})
+       .run<cancellation_probe_strategy>());
 
   CHECK(sum.generation == 0);
   CHECK(strategy::constructions == 0);
@@ -179,9 +183,12 @@ TEST_CASE_FIXTURE(fixture1, "User stop applies only to the current evolution")
   bool stop {false};
 
   evolution evo(prob, eva);
-  evo.reporter({}).stop_source(source)
-     .after_generation([&](const auto &, const auto &) { stop = true; })
-     .user_stop([&] { return stop; });
+  evo.reporter({})
+     .config({
+       .after_generation = [&](const auto &, const auto &) { stop = true; },
+       .user_stop = [&] { return stop; },
+       .stop_token = source.get_token()
+     });
 
   SUBCASE("A user stop leaves the external source untouched")
   {
@@ -191,7 +198,11 @@ TEST_CASE_FIXTURE(fixture1, "User stop applies only to the current evolution")
 
   SUBCASE("An empty predicate disables user stops")
   {
-    CHECK(evo.user_stop({}).run<std_es>().generation == 2);
+    CHECK(evo.config({
+            .after_generation = [&](const auto &, const auto &)
+                                { stop = true; },
+            .stop_token = source.get_token()
+          }).run<std_es>().generation == 2);
   }
 }
 
@@ -277,7 +288,7 @@ TEST_CASE_FIXTURE(fixture1, "Progress through evolution and refinement")
 
   const auto coordinator(std::this_thread::get_id());
   std::vector<evolution_snapshot<double>> snapshots;
-  evo.tag("iris").reporter([&](const auto &s)
+  evo.config({.tag = "iris"}).reporter([&](const auto &s)
   {
     REQUIRE(std::this_thread::get_id() == coordinator);
     snapshots.push_back(s);
@@ -413,18 +424,68 @@ TEST_CASE_FIXTURE(fixture1, "After generation callback")
 
   unsigned call_count {0};
 
-  evo.after_generation([&](const auto &pop, const auto &sum)
+  evo.config({.after_generation = [&](const auto &pop, const auto &sum)
   {
     CHECK(sum.generation == call_count);
     CHECK(pop.is_valid());
     CHECK(pop.layers() == 4);
     ++call_count;
-  });
+  }});
 
   const auto sum(evo.run<std_es>());
 
   CHECK(call_count == 3);
   CHECK(sum.generation == 3);
+}
+
+TEST_CASE_FIXTURE(fixture1, "Config on_new_best callback")
+{
+  using namespace ultra;
+
+  random::engine().seed(42);
+  prob.params.population.individuals = 30;
+  prob.params.evolution.generations = 1;
+
+  context_dependent_evaluator eva;
+  evolution evo(prob, eva);
+
+  std::atomic<unsigned> calls {0};
+  bool stop {false};
+  evo.reporter({}).config({
+    .on_new_best = [&](const auto &) { ++calls; },
+    .user_stop = [&] { return stop; }
+  });
+
+  SUBCASE("Retrying after validation fails preserves the callback")
+  {
+    prob.params.evolution.generations = 0;
+    CHECK_THROWS_AS(evo.run<std_es>(), std::logic_error);
+    prob.params.evolution.generations = 1;
+    evo.run<std_es>();
+    CHECK(calls > 0);
+  }
+
+  SUBCASE("Retrying after an immediate user stop preserves the callback")
+  {
+    stop = true;
+    REQUIRE(evo.run<std_es>().generation == 0);
+    stop = false;
+    evo.run<std_es>();
+    CHECK(calls > 0);
+  }
+
+  SUBCASE("Callback is invoked on new best")
+  {
+    const auto sum(evo.run<std_es>());
+    CHECK(!sum.best().empty());
+    CHECK(calls > 0);
+  }
+
+  SUBCASE("Reconfiguring with empty config clears callback")
+  {
+    evo.config({}).run<std_es>();
+    CHECK(calls == 0);
+  }
 }
 
 TEST_CASE_FIXTURE(fixture4, "DE evolution")

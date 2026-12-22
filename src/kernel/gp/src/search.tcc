@@ -244,53 +244,19 @@ bool search<P>::problem_type_unchanged() const noexcept
 }
 
 ///
-/// Set a stop source for performing cooperative task shutdown.
+/// Sets the evolution configuration.
 ///
-/// \param[in] ss stop source to issue a stop request
-/// \return      a reference to *this* object (method chaining / fluent
-///              interface)
+/// \param[in] cfg configuration settings
+/// \return        reference to `*this` object (method chaining / fluent
+///                interface)
 ///
-template<Individual P>
-search<P> &search<P>::stop_source(std::stop_source ss)
-{
-  std::visit([&](auto &s) { s.stop_source(ss); }, engine_);
-  return *this;
-}
-
-///
-/// Sets the user stop predicate copied to each evolution.
-///
-/// \param[in] f predicate returning `true` to stop only the current run,
-///              or empty to disable polling (the default)
-/// \return      a reference to *this* object
-///
-/// To restore the previous behaviour of pressing `.` to stop the current run,
-/// call `s.user_stop([] { return ultra::console.user_stop(); });`.
+/// Replaces any previous configuration: fields omitted in `cfg` revert to
+/// their defaults.
 ///
 template<Individual P>
-search<P> &search<P>::user_stop(user_stop_callback_t f)
+search<P> &search<P>::config(evolution_config_t cfg)
 {
-  std::visit([&](auto &s) { s.user_stop(std::move(f)); }, engine_);
-  return *this;
-}
-
-///
-/// Sets the search/evolution logger.
-///
-/// \param[in] sl logger
-/// \return      a reference to *this* object (method chaining / fluent
-///              interface)
-///
-/// \remark
-/// Logger must be set before calling `run`. By default, data logging is
-/// disabled.
-///
-template<Individual P>
-search<P> &search<P>::logger(search_log &sl)
-{
-  Expects(sl.is_valid());
-
-  std::visit([&](auto &s) { s.logger(sl); }, engine_);
+  std::visit([&](auto &s) { s.config(std::move(cfg)); }, engine_);
   return *this;
 }
 
@@ -302,23 +268,6 @@ template<Individual P>
 search<P> &search<P>::reporter(search_reporter<fitness_t> r)
 {
   std::visit([&](auto &s) { s.reporter(std::move(r)); }, engine_);
-  return *this;
-}
-
-///
-/// Sets the identification tag for this object.
-///
-/// \param[in] t identification tag
-/// \return      a reference to *this* object (method chaining / fluent
-///              interface)
-///
-/// The tag is used to identify this object when multiple searches are
-/// performed in parallel.
-///
-template<Individual P>
-search<P> &search<P>::tag(const std::string &t)
-{
-  std::visit([&](auto &s) { s.tag(t); }, engine_);
   return *this;
 }
 
@@ -442,34 +391,6 @@ std::unique_ptr<basic_oracle> search<P>::predictor(const P &prg) const
   return std::visit(
     [&](const auto &s) { return internal::make_basic_oracle(s.predictor(prg)); },
     engine_);
-}
-
-///
-/// Sets a callback function executed at the end of every generation.
-///
-/// \param[in] f callback function
-/// \return      a reference to `this` object (method chaining / fluent
-///              interface)
-///
-template<Individual P>
-search<P> &search<P>::after_generation(after_generation_callback_t f)
-{
-  std::visit([&](auto &s) { s.after_generation(std::move(f)); }, engine_);
-  return *this;
-}
-
-///
-/// Hook invoked whenever the evolution discovers a new training-set best.
-///
-/// \param[in] f callback function
-/// \return      a reference to *this* object (method chaining / fluent
-///              interface)
-///
-template<Individual P>
-search<P> &search<P>::on_training_new_best(on_training_new_best_callback_t f)
-{
-  std::visit([&](auto &s) { s.on_training_new_best(std::move(f)); }, engine_);
-  return *this;
 }
 
 ///

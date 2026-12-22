@@ -276,7 +276,7 @@ TEST_CASE_FIXTURE(fixture1, "monitor_state parses search_log snapshots")
   logger.layers = &lay;
   logger.population = &pop;
 
-  (void)evolution(prob, eva).logger(logger).run<alps_es>();
+  (void)evolution(prob, eva).config({.logger = &logger}).run<alps_es>();
 
   monitor_state state;
   const auto push_lines([&](const std::string &buf, auto push_fn)

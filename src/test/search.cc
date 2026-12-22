@@ -212,8 +212,8 @@ TEST_CASE_FIXTURE(fixture1, "refinement backend controls replacement")
         return {};
       });
 
-    s.after_generation(
-      [&](const auto &pop, const auto &)
+    s.config({
+      .after_generation = [&](const auto &pop, const auto &)
       {
         accepted_candidate_found =
           std::ranges::any_of(pop,
@@ -221,7 +221,8 @@ TEST_CASE_FIXTURE(fixture1, "refinement backend controls replacement")
                               {
                                 return ind.age() >= marker_age;
                               });
-      });
+      }
+    });
 
     s.run();
 
@@ -298,8 +299,8 @@ TEST_CASE_FIXTURE(fixture1, "refinement starts after stagnation threshold")
       return std::optional<evaluator_fitness_t<decltype(eva)>> {};
     });
 
-  s.after_generation(
-    [&](const auto &, const auto &sum)
+  s.config({
+    .after_generation = [&](const auto &, const auto &sum)
     {
       if (sum.stagnation() < prob.params.refinement.stagnation_threshold)
         CHECK(!called);
@@ -310,7 +311,8 @@ TEST_CASE_FIXTURE(fixture1, "refinement starts after stagnation threshold")
         first_refinement_generation = sum.generation;
         first_refinement_stagnation = sum.stagnation();
       }
-    });
+    }
+  });
 
   s.run();
 
