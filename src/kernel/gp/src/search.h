@@ -54,8 +54,6 @@ public:
 
   [[nodiscard]] auto predictor(const individual_t &) const;
 
-  [[nodiscard]] bool is_valid() const override;
-
 protected:
   // ---- Template methods / customization points ----
   [[nodiscard]] model_measurements<fitness_t> calculate_metrics(

@@ -175,9 +175,11 @@ void basic_search<ES, E>::tune_parameters()
   const auto d_size(prob().data.selected().size());
   Expects(d_size);
 
+  const bool decent_size(d_size > 8);
+
   if (!constrained.population.init_subgroups)
   {
-    if (dflt.population.init_subgroups > 1 && d_size > 8)
+    if (dflt.population.init_subgroups > 1 && decent_size)
       params.population.init_subgroups =
         static_cast<std::size_t>(std::log(d_size));
     else
@@ -195,7 +197,7 @@ void basic_search<ES, E>::tune_parameters()
   // population size.
   if (!constrained.population.individuals)
   {
-    if (d_size > 8)
+    if (decent_size > 8)
     {
       params.population.individuals =
         2 * static_cast<std::size_t>(std::pow(std::log2(d_size), 3))
@@ -211,15 +213,6 @@ void basic_search<ES, E>::tune_parameters()
   }
 
   Ensures(params.is_valid(true));
-}
-
-///
-/// \return `true` if the object passes the internal consistency check
-///
-template<template<class> class ES, Evaluator E>
-bool basic_search<ES, E>::is_valid() const
-{
-  return ultra::basic_search<ES, E>::is_valid();
 }
 
 template<Individual P>
@@ -351,8 +344,6 @@ search<P> &search<P>::refinement(F &&f)
   std::visit(
     [&](auto &s)
     {
-      s.refinement({});
-
       using search_t = std::remove_cvref_t<decltype(s)>;
 
       constexpr bool compatible =
@@ -361,6 +352,8 @@ search<P> &search<P>::refinement(F &&f)
 
       if constexpr (compatible)
         s.refinement(callback);
+      else
+        s.refinement({});
     },
     engine_);
 
