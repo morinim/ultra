@@ -22,20 +22,19 @@ endif()
 #endif()
 #endif()
 
-#message("CMAKE_CXX_FLAGS_DEBUG is ${CMAKE_CXX_FLAGS_DEBUG}")
-#message("CMAKE_CXX_FLAGS_RELEASE is ${CMAKE_CXX_FLAGS_RELEASE}")
-
 # The general idea is to use the default values and overwrite them only for
 # specific, well experimented environments.
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-
   set(NO_WARN_FLAGS "-w")
-
+  if (NOT DEFINED WARN_FLAGS)
+    set(WARN_FLAGS "-Wall;-Wextra")
+  endif()
 elseif (CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
-
   set(NO_WARN_FLAGS "/w")
   add_compile_options(/bigobj)
-
+  if (NOT DEFINED WARN_FLAGS)
+    set(WARN_FLAGS "/W3")
+  endif()
 endif()
 
 add_compile_options(${OTHER_FLAGS} ${WARN_FLAGS})
