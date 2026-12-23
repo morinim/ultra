@@ -197,7 +197,7 @@ void basic_search<ES, E>::tune_parameters()
   // population size.
   if (!constrained.population.individuals)
   {
-    if (decent_size > 8)
+    if (decent_size)
     {
       params.population.individuals =
         2 * static_cast<std::size_t>(std::pow(std::log2(d_size), 3))
