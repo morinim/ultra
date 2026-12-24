@@ -18,9 +18,11 @@
 #include "kernel/gp/src/multi_dataset.h"
 #include "kernel/gp/src/oracle.h"
 
+#include <algorithm>
 #include <cmath>
 #include <future>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <vector>
 
@@ -240,7 +242,9 @@ template<Individual P>
 class rmae_error_functor
 {
 public:
-  explicit rmae_error_functor(const P &, double epsilon = 0.01);
+  static constexpr double default_epsilon = 0.01;
+
+  explicit rmae_error_functor(const P &, double epsilon = default_epsilon);
 
   [[nodiscard]] std::optional<double> operator()(const example &) const;
 

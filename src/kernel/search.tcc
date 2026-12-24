@@ -31,15 +31,8 @@ basic_search<ES, E>::basic_search(problem &prob, E eva)
 }
 
 ///
-/// Performs basic initialization before the search.
-///
-/// The default behaviour involves:
-/// - tuning of the search parameters;
-/// - possibly loading cached value for the evaluator.
-///
-/// \remark
-/// This function is called once at the beginning of each invocation of
-/// `run()`, before the first evolutionary generation of that run.
+/// Tunes the parameters and loads a compatible fitness cache, if configured.
+/// Called once per invocation of `run()`, before the first training setup.
 ///
 template<template<class> class ES, Evaluator E>
 void basic_search<ES, E>::init()
@@ -157,9 +150,15 @@ basic_search<ES, E>::run(unsigned n,
     if (prob_.params.common_random_numbers)
       ultra::random::engine().seed(r + 1);  // deterministic sequence per run
 
-    if (vs_->training_setup(r) == evaluation_context::changed)
-      invalidate_cache_if_supported(eva_);
-    eva_.prepare_training();
+    {
+      const auto context(vs_->training_setup(r));
+      if (context == evaluation_context::changed)
+        eva_.clear();
+
+      // Training data may have changed since evaluator construction.
+      if (!r || context == evaluation_context::changed)
+        eva_.prepare_training();
+    }
 
     evolution evo(prob_, eva_);
     evo.reporter(reporter_.progress)
@@ -221,7 +220,8 @@ basic_search<ES, E>::calculate_metrics(const individual_t &prg) const
 }
 
 ///
-/// Builds and sets the active validation strategy.
+/// Builds and installs the validation strategy, clearing cached fitness
+/// because construction may have repartitioned the data.
 ///
 /// \param[in] args parameters for the validation strategy
 /// \return         a reference to the search class (used for method chaining)
@@ -231,11 +231,12 @@ template<ValidationStrategy V, class... Args>
 basic_search<ES, E> &basic_search<ES, E>::validation_strategy(Args && ...args)
 {
   vs_ = std::make_unique<V>(std::forward<Args>(args)...);
+  eva_.clear();
   return *this;
 }
 
 ///
-/// Sets the active validation strategy.
+/// Installs a copy of the validation strategy and clears cached fitness.
 ///
 /// \param[in] vs a validation strategy
 /// \return       reference to the search class (used for method chaining)
@@ -245,6 +246,7 @@ basic_search<ES, E> &basic_search<ES, E>::validation_strategy(
   const ultra::validation_strategy &vs)
 {
   vs_ = vs.clone();
+  eva_.clear();
   return *this;
 }
 

@@ -31,6 +31,40 @@
 namespace
 {
 
+struct training_probe
+{
+  using individual_t = ultra::gp::individual;
+  using fitness_t = double;
+
+  unsigned &preparations;
+  unsigned &clears;
+
+  void prepare_training() { ++preparations; }
+  void clear() const noexcept { ++clears; }
+  [[nodiscard]] double operator()(const individual_t &) const { return 0.0; }
+};
+
+class changing_validation final : public ultra::validation_strategy
+{
+public:
+  ultra::evaluation_context training_setup(unsigned run) override
+  {
+    return run == 1 ? ultra::evaluation_context::changed
+                    : ultra::evaluation_context::unchanged;
+  }
+
+  ultra::evaluation_context shake(unsigned generation) override
+  {
+    return generation == 1 ? ultra::evaluation_context::changed
+                           : ultra::evaluation_context::unchanged;
+  }
+
+  bool validation_setup(unsigned) override { return false; }
+
+  std::unique_ptr<ultra::validation_strategy> clone() const override
+  { return std::make_unique<changing_validation>(*this); }
+};
+
 class initialisation_probe : public ultra::validation_strategy
 {
 public:
@@ -62,6 +96,57 @@ private:
 TEST_SUITE("src::search")
 {
 
+TEST_CASE("Search prepares training initially and on context changes")
+{
+  using namespace ultra;
+
+  random::engine().seed(73);
+  std::istringstream training("-2.0, -1.0\n0.0, 0.0\n2.0, 1.0\n4.0, 2.0\n");
+  src::problem prob(training);
+  prob.insert<real::add>();
+  prob.params.evolution.generations = 2;
+  prob.params.population.individuals = 10;
+  prob.params.population.init_subgroups = 1;
+
+  unsigned preparations {}, clears {};
+  basic_search<std_es, training_probe> s(prob, {preparations, clears});
+  std::vector<unsigned> runs_per_call {2};
+  std::vector<unsigned> expected_preparations {1, 1};
+  std::vector<unsigned> expected_clears {0, 0};
+  SUBCASE("Unchanged training") {}
+  SUBCASE("Separate calls prepare unchanged training without clearing fitness")
+  {
+    runs_per_call = {1, 1};
+    expected_preparations = {1, 2};
+  }
+  SUBCASE("Installing holdout clears the cache before the first run")
+  {
+    s.validation_strategy<src::holdout_validation>(prob);
+    CHECK(clears == 1);
+    expected_clears = {1, 1};
+  }
+  SUBCASE("The second run and the second generation change the context")
+  {
+    s.validation_strategy(changing_validation{});
+    CHECK(clears == 1);
+    expected_preparations = {2, 4};
+    expected_clears = {2, 4};
+  }
+
+  std::vector<unsigned> preparation_counts, clear_counts;
+  search_reporter<double> reporter;
+  reporter.result = [&](const auto &)
+  {
+    preparation_counts.push_back(preparations);
+    clear_counts.push_back(clears);
+  };
+  s.reporter(reporter);
+  for (const auto runs : runs_per_call)
+    CHECK(s.run(runs).runs() == runs);
+  CHECK(preparation_counts == expected_preparations);
+  CHECK(clear_counts == expected_clears);
+}
+
 TEST_CASE("Search reports evolution and measurements to the same observer")
 {
   using namespace ultra;
@@ -80,6 +165,13 @@ TEST_CASE("Search reports evolution and measurements to the same observer")
   SUBCASE("Training and validation")
   {
     s.validation_strategy<src::holdout_validation>(prob);
+    phases = 2;
+  }
+  SUBCASE("Training and polymorphic validation")
+  {
+    src::holdout_validation hv(prob);
+    const ultra::validation_strategy &vs(hv);
+    s.validation_strategy(vs);
     phases = 2;
   }
 

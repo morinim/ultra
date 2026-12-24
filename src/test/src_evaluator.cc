@@ -141,11 +141,11 @@ TEST_CASE("Median absolute target uses finite magnitudes")
   using namespace ultra;
 
   std::vector<src::example> data;
-  CHECK(src::median_abs_target(data) == doctest::Approx(0.0));
+  CHECK(src::internal::median_abs_target(data) == doctest::Approx(0.0));
   data = {{-8.0, {}}, {2.0, {}}, {0.0, {}}, {HUGE_VAL, {}}};
-  CHECK(src::median_abs_target(data) == doctest::Approx(2.0));
+  CHECK(src::internal::median_abs_target(data) == doctest::Approx(2.0));
   data.push_back({-4.0, {}});
-  CHECK(src::median_abs_target(data) == doctest::Approx(3.0));
+  CHECK(src::internal::median_abs_target(data) == doctest::Approx(3.0));
 }
 
 TEST_CASE("RMAE uses the median absolute training target")

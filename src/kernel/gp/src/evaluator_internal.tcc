@@ -17,23 +17,73 @@
 #if !defined(ULTRA_SRC_EVALUATOR_INTERNAL_TCC)
 #define      ULTRA_SRC_EVALUATOR_INTERNAL_TCC
 
+template<Individual P> class rmae_error_functor;
+
 namespace internal
 {
+
+///
+/// Returns the median absolute target, or zero if no finite targets exist.
+///
+template<std::ranges::sized_range R>
+[[nodiscard]] double median_abs_target(const R &data)
+{
+  std::vector<double> values;
+  values.reserve(std::ranges::size(data));
+  for (const auto &ex : data)
+    if (const auto y(label_as<D_DOUBLE>(ex)); std::isfinite(y))
+      values.push_back(std::fabs(y));
+
+  if (values.empty())
+    return 0.0;
+
+  const auto mid(values.begin() + std::ssize(values) / 2);
+  std::ranges::nth_element(values, mid);
+  if (values.size() % 2)
+    return *mid;
+
+  return std::midpoint(*std::max_element(values.begin(), mid), *mid);
+}
 
 ///
 /// Factory for constructing per-strip example functors during evaluation.
 ///
 /// \tparam F example functor type
 ///
-/// By default, functors are constructed directly from the candidate
-/// individual (`F(prg)`). Specialisations may cache training-derived
-/// parameters via an optional `prepare(training_data)` member function and
-/// pass them when instantiating each strip's functor.
+/// Each factory provides `prepare(training_data)` and `operator()(prg)`.
+/// By default, preparation does nothing and construction returns `F(prg)`.
+/// Specialisations may cache training statistics during preparation and
+/// pass them to each strip's functor.
 ///
 template<class F>
 struct functor_factory
 {
+  void prepare(const auto &) noexcept {}
+
   [[nodiscard]] F operator()(const auto &prg) const { return F(prg); }
+};
+
+///
+/// Factory specialisation caching the training-derived offset for
+/// `rmae_error_functor`.
+///
+/// \tparam P individual type
+///
+template<Individual P>
+struct functor_factory<rmae_error_functor<P>>
+{
+  void prepare(const auto &training)
+  {
+    const double offset(0.02 * median_abs_target(training));
+    epsilon = offset > 0.0 ? offset : rmae_error_functor<P>::default_epsilon;
+  }
+
+  [[nodiscard]] rmae_error_functor<P> operator()(const P &prg) const
+  {
+    return rmae_error_functor<P>(prg, epsilon);
+  }
+
+  double epsilon {rmae_error_functor<P>::default_epsilon};
 };
 
 /// Extracts the type of a single example from a dataset.

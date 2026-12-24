@@ -17,34 +17,6 @@
 #if !defined(ULTRA_SRC_EVALUATOR_TCC)
 #define      ULTRA_SRC_EVALUATOR_TCC
 
-namespace internal
-{
-
-///
-/// Factory specialisation caching the training-derived offset for
-/// `rmae_error_functor`.
-///
-/// \tparam P individual type
-///
-template<Individual P>
-struct functor_factory<rmae_error_functor<P>>
-{
-  void prepare(const auto &training)
-  {
-    const double offset(0.02 * median_abs_target(training));
-    epsilon = offset > 0.0 ? offset : 0.01;
-  }
-
-  [[nodiscard]] rmae_error_functor<P> operator()(const P &prg) const
-  {
-    return rmae_error_functor<P>(prg, epsilon);
-  }
-
-  double epsilon {0.01};
-};
-
-}  // namespace internal
-
 ///
 /// Constructs the evaluator bound to a dataset.
 ///
@@ -142,8 +114,7 @@ template<Individual P, class F, class D, aggregation_mode A, evaluation_mode M>
 requires ExampleEvaluator<F, D, P>
 void aggregate_evaluator<P, F, D, A, M>::prepare_training()
 {
-  if constexpr (requires { make_functor_.prepare(this->training_data()); })
-    make_functor_.prepare(this->training_data());
+  make_functor_.prepare(this->training_data());
 }
 
 ///

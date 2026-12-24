@@ -20,11 +20,8 @@
 #include "utility/log.h"
 #include "utility/pocket_csv.h"
 
-#include <algorithm>
-#include <cmath>
 #include <filesystem>
 #include <map>
-#include <numeric>
 #include <optional>
 #include <string>
 #include <vector>
@@ -181,31 +178,6 @@ template<class T>
 [[nodiscard]] T label_as(const src::example &e)
 {
   return lexical_cast<T>(e.output);
-}
-
-///
-/// Returns the median absolute target, or zero if no finite targets exist.
-///
-/// \related dataframe
-///
-template<std::ranges::sized_range R>
-[[nodiscard]] double median_abs_target(const R &data)
-{
-  std::vector<double> values;
-  values.reserve(std::ranges::size(data));
-  for (const auto &ex : data)
-    if (const auto y(label_as<D_DOUBLE>(ex)); std::isfinite(y))
-      values.push_back(std::fabs(y));
-
-  if (values.empty())
-    return 0.0;
-
-  const auto mid(values.begin() + std::ssize(values) / 2);
-  std::ranges::nth_element(values, mid);
-  if (values.size() % 2)
-    return *mid;
-
-  return std::midpoint(*std::max_element(values.begin(), mid), *mid);
 }
 
 struct dataframe::params

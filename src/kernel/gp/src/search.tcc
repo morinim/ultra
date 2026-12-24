@@ -403,4 +403,17 @@ search<P> &search<P>::validation_strategy(Args && ...args)
   return *this;
 }
 
+///
+/// Installs a copy of the validation strategy.
+///
+/// \param[in] vs a validation strategy
+/// \return       reference to the search class (used for method chaining)
+///
+template<Individual P>
+search<P> &search<P>::validation_strategy(const ultra::validation_strategy &vs)
+{
+  std::visit([&](auto &s) { s.validation_strategy(vs); }, engine_);
+  return *this;
+}
+
 #endif  // include guard

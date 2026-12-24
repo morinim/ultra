@@ -30,20 +30,29 @@ class validation_strategy
 public:
   virtual ~validation_strategy() = default;
 
-  /// Prepares the data structures / environment needed for training.
+  /// Prepares the training environment for a run.
+  ///
+  /// \param[in] run zero-based run index within the current call to `run()`
+  /// \return `evaluation_context::changed` if cached fitness values or
+  ///         training statistics may no longer be valid,
+  ///         `evaluation_context::unchanged` otherwise
   ///
   /// \note
-  /// Called at the beginning of the evolution (one time per run).
-  [[nodiscard]] virtual evaluation_context training_setup(unsigned /*run*/) = 0;
+  /// The search refreshes training statistics on the first run of each
+  /// call to `run()` and whenever the evaluation context changes. Selecting
+  /// the same training partition after validation preserves cached fitness.
+  [[nodiscard]] virtual evaluation_context training_setup(unsigned run) = 0;
 
-  /// Changes the training environment during evolution.
+  /// Updates the training environment before a generation.
   ///
-  /// \return `true` if the training environment has changed
+  /// \param[in] generation zero-based generation index
+  /// \return `evaluation_context::changed` if the training environment has
+  ///         changed, `evaluation_context::unchanged` otherwise
   ///
   /// \note
-  /// Called at the beginning of every generation (multiple times per run).
-  ///
-  [[nodiscard]] virtual evaluation_context shake(unsigned /*generation*/) = 0;
+  /// During evolution, only a change triggers a refresh of training statistics
+  /// and invalidation of cached fitness.
+  [[nodiscard]] virtual evaluation_context shake(unsigned generation) = 0;
 
   /// Prepares the data structures / environment needed for validation
   ///

@@ -105,6 +105,7 @@ public:
 
   template<ValidationStrategy, class... Args>
   search &validation_strategy(Args && ...);
+  search &validation_strategy(const ultra::validation_strategy &);
 
 private:
   using class_search_t = basic_search<alps_es, class_evaluator_t>;
