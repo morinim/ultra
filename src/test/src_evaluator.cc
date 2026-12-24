@@ -136,6 +136,54 @@ TEST_CASE("Concepts")
   return pr;
 }
 
+TEST_CASE("Median absolute target uses finite magnitudes")
+{
+  using namespace ultra;
+
+  std::vector<src::example> data;
+  CHECK(src::median_abs_target(data) == doctest::Approx(0.0));
+  data = {{-8.0, {}}, {2.0, {}}, {0.0, {}}, {HUGE_VAL, {}}};
+  CHECK(src::median_abs_target(data) == doctest::Approx(2.0));
+  data.push_back({-4.0, {}});
+  CHECK(src::median_abs_target(data) == doctest::Approx(3.0));
+}
+
+TEST_CASE("RMAE uses the median absolute training target")
+{
+  using namespace ultra;
+
+  std::istringstream is("-50.0,0.0\n0.0,1.0\n100.0,3.0\n");
+  auto pr(make_problem(is));
+  const auto *x1(static_cast<const src::variable *>(pr.sset.decode("X1")));
+  REQUIRE(x1);
+
+  const function *add(pr.insert<real::add>());
+  const gp::individual identity({{add, {x1, 0.0}}});
+  src::rmae_evaluator<gp::individual> eva(pr.data);
+  const double expected(-(50.0 / 51 + 0.5 + 97.0 / 104) / 3);
+  CHECK(eva(identity) == doctest::Approx(expected));
+  eva.set_parallel_evaluation(2, 1);
+  CHECK(eva(identity) == doctest::Approx(expected));
+
+  auto &training(pr.data[src::dataset_t::training]);
+  std::istringstream scaled("-5.0,0.0\n0.0,0.1\n10.0,0.3\n");
+  training.read(scaled);
+  eva.prepare_training();
+  CHECK(eva(identity) == doctest::Approx(expected));
+
+  std::istringstream validation("-2.0,3.0\n0.0,0.0\n");
+  pr.data[src::dataset_t::validation].read(validation);
+  pr.data.select(src::dataset_t::validation);
+  eva.prepare_training();
+  CHECK(eva(identity) == doctest::Approx(-5.0 / 5.1 / 2));
+
+  std::istringstream zeros("0.0,1.0\n0.0,0.0\n");
+  training.read(zeros);
+  pr.data.select(src::dataset_t::training);
+  eva.prepare_training();
+  CHECK(eva(identity) == doctest::Approx(-1.0 / 1.01 / 2));
+}
+
 TEST_CASE("Aggregate evaluators")
 {
   using namespace ultra;
@@ -240,8 +288,8 @@ TEST_CASE("Aggregate evaluators")
   {
     src::rmae_evaluator<gp::individual> rmae(pr.data);
     CHECK(rmae(delphi) == doctest::Approx(0.0));
-    CHECK(rmae(delta1) == doctest::Approx(-0.00059438));
-    CHECK(rmae(delta2) == doctest::Approx(-0.0011833));
+    CHECK(rmae(delta1) == doctest::Approx(-0.000273648465));
+    CHECK(rmae(delta2) == doctest::Approx(-0.000546427872));
     CHECK(std::isnan(rmae(huge1)));
     CHECK(std::isnan(rmae(huge2)));
   }

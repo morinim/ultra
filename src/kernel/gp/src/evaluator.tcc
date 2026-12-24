@@ -17,6 +17,34 @@
 #if !defined(ULTRA_SRC_EVALUATOR_TCC)
 #define      ULTRA_SRC_EVALUATOR_TCC
 
+namespace internal
+{
+
+///
+/// Factory specialisation caching the training-derived offset for
+/// `rmae_error_functor`.
+///
+/// \tparam P individual type
+///
+template<Individual P>
+struct functor_factory<rmae_error_functor<P>>
+{
+  void prepare(const auto &training)
+  {
+    const double offset(0.02 * median_abs_target(training));
+    epsilon = offset > 0.0 ? offset : 0.01;
+  }
+
+  [[nodiscard]] rmae_error_functor<P> operator()(const P &prg) const
+  {
+    return rmae_error_functor<P>(prg, epsilon);
+  }
+
+  double epsilon {0.01};
+};
+
+}  // namespace internal
+
 ///
 /// Constructs the evaluator bound to a dataset.
 ///
@@ -40,6 +68,16 @@ const auto &evaluator<D>::data() const noexcept
 {
   if constexpr (is_multi_dataset_v<D>)
     return dat_->selected();
+  else
+    return *dat_;
+}
+
+/// Returns the training data regardless of the active evaluation split.
+template<EvaluationDataset D>
+const auto &evaluator<D>::training_data() const noexcept
+{
+  if constexpr (is_multi_dataset_v<D>)
+    return (*dat_)[dataset_t::training];
   else
     return *dat_;
 }
@@ -93,9 +131,19 @@ std::size_t evaluator<D>::min_samples_per_thread() const noexcept
 ///
 template<Individual P, class F, class D, aggregation_mode A, evaluation_mode M>
 requires ExampleEvaluator<F, D, P>
-aggregate_evaluator<P, F, D, A, M>::aggregate_evaluator(D &d) noexcept
+aggregate_evaluator<P, F, D, A, M>::aggregate_evaluator(D &d)
   : evaluator<D>(d)
 {
+  prepare_training();
+}
+
+/// Refreshes training statistics before workers start evaluating programs.
+template<Individual P, class F, class D, aggregation_mode A, evaluation_mode M>
+requires ExampleEvaluator<F, D, P>
+void aggregate_evaluator<P, F, D, A, M>::prepare_training()
+{
+  if constexpr (requires { make_functor_.prepare(this->training_data()); })
+    make_functor_.prepare(this->training_data());
 }
 
 ///
@@ -239,17 +287,18 @@ double aggregate_evaluator<P, F, D, A, M>::eval_impl(const P &prg,
 
   const auto evaluate_strip([&](std::size_t strip)
   {
-    const F f(prg);  // each strip owns its oracle
+    const F f(make_functor_(prg));  // each strip owns its oracle
     partial result;
 
-    for (auto it(std::ranges::next(std::begin(dat),
-                                   static_cast<std::ptrdiff_t>(strip) * step, end));
+    for (auto it(std::ranges::next(
+                   std::begin(dat),
+                   static_cast<std::ptrdiff_t>(strip) * step, end));
          it != end;
          std::ranges::advance(it, stride, end))
     {
       ++result.sampled;
 
-      if (const std::optional<double> value(f(*it)); value)
+      if (const std::optional<double> value = f(*it))
         result.mean += (*value - result.mean)
                        / static_cast<double>(++result.valid);
     }
@@ -325,11 +374,14 @@ mae_error_functor<P>::operator()(const example &example) const
 ///
 /// Sets up the environment for error measurement.
 ///
-/// \param[in] prg the program to be measured
+/// \param[in] prg     the program to be measured
+/// \param[in] epsilon positive offset for the denominator
 ///
 template<Individual P>
-rmae_error_functor<P>::rmae_error_functor(const P &prg) : oracle_(prg)
+rmae_error_functor<P>::rmae_error_functor(const P &prg, double epsilon)
+  : oracle_(prg), epsilon_(epsilon)
 {
+  Expects(epsilon > 0.0 && std::isfinite(epsilon));
 }
 
 ///
@@ -347,21 +399,8 @@ rmae_error_functor<P>::operator()(const example &example) const
     const auto approx(lexical_cast<D_DOUBLE>(foreseen));
     const auto target(label_as<D_DOUBLE>(example));
 
-    const auto delta(std::fabs(target - approx));
-
-    // Avoid `0 / 0` when both values are zero (uses an inequality, which never
-    // triggers a warning on any compiler. Mathematically identical to
-    // `delta==0.0` because `delta` is non-negative).
-    if (delta <= 0.0)
-      return 0.0;
-
-    return delta / (std::fabs(approx) + std::fabs(target));
-    // Some alternatives for the error:
-    // * delta / std::max(approx, target)
-    // * delta / std::fabs(target)
-    //
-    // The chosen formula seems numerically more stable and gives a result
-    // in a limited range of values.
+    return std::fabs(target - approx)
+           / (std::fabs(approx) + std::fabs(target) + epsilon_);
   }
 
   return std::nullopt;

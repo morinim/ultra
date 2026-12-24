@@ -143,16 +143,23 @@ basic_search<ES, E>::run(unsigned n,
 {
   init();
 
-  shake_function_callback_t shake([this](unsigned g) { return vs_->shake(g); });
+  shake_function_callback_t shake([this](unsigned g)
+  {
+    const auto context(vs_->shake(g));
+    if (context == evaluation_context::changed)
+      eva_.prepare_training();
+    return context;
+  });
   search_stats<individual_t, fitness_t> stats;
 
   for (unsigned r(0); r < n && !config_.stop_token.stop_requested(); ++r)
   {
     if (prob_.params.common_random_numbers)
-      ultra::random::engine().seed(r + 1); // deterministic sequence per run
+      ultra::random::engine().seed(r + 1);  // deterministic sequence per run
 
     if (vs_->training_setup(r) == evaluation_context::changed)
       invalidate_cache_if_supported(eva_);
+    eva_.prepare_training();
 
     evolution evo(prob_, eva_);
     evo.reporter(reporter_.progress)

@@ -20,6 +20,22 @@
 namespace internal
 {
 
+///
+/// Factory for constructing per-strip example functors during evaluation.
+///
+/// \tparam F example functor type
+///
+/// By default, functors are constructed directly from the candidate
+/// individual (`F(prg)`). Specialisations may cache training-derived
+/// parameters via an optional `prepare(training_data)` member function and
+/// pass them when instantiating each strip's functor.
+///
+template<class F>
+struct functor_factory
+{
+  [[nodiscard]] F operator()(const auto &prg) const { return F(prg); }
+};
+
 /// Extracts the type of a single example from a dataset.
 ///
 /// This helper metafunction determines the type of elements yielded by a

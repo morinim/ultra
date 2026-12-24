@@ -18,7 +18,9 @@
 #include "kernel/gp/src/multi_dataset.h"
 #include "kernel/gp/src/oracle.h"
 
+#include <cmath>
 #include <future>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -102,6 +104,7 @@ protected:
   bool set_parallel_evaluation(unsigned, std::size_t = 0) noexcept;
 
   [[nodiscard]] const auto &data() const noexcept;
+  [[nodiscard]] const auto &training_data() const noexcept;
   [[nodiscard]] std::size_t min_samples_per_thread() const noexcept;
   [[nodiscard]] unsigned parallel_helpers() const noexcept;
 
@@ -121,7 +124,9 @@ class aggregate_evaluator : public evaluator<D>
 public:
   static constexpr std::ptrdiff_t fast_step = 5;
 
-  explicit aggregate_evaluator(D &) noexcept;
+  explicit aggregate_evaluator(D &);
+
+  void prepare_training();
 
   bool set_parallel_evaluation(unsigned, std::size_t = 0) noexcept
     requires parallel_safe_example_evaluator<F>;
@@ -136,6 +141,8 @@ private:
   static constexpr std::ptrdiff_t fast_min_examples = 100;
 
   [[nodiscard]] double eval_impl(const P &, std::ptrdiff_t) const;
+
+  [[no_unique_address]] internal::functor_factory<F> make_functor_;
 };
 
 ///
@@ -216,18 +223,14 @@ using mae_evaluator = avg_error_evaluator<P, mae_error_functor<P>>;
 /// The functor owns an oracle initialised from the program and computes
 /// a scalar error value for each training example.
 ///
-/// Computes a scaled relative difference between target and predicted values:
+/// Computes the relative difference with an offset derived from training data.
 ///
 /// \f[
-/// \frac{1}{n} \sum_{i=1}^n \frac{|target_i - actual_i|}{|target_i| + |actual_i|}
+/// \frac{|target-actual|}{|target|+|actual|+\varepsilon}
 /// \f]
 ///
-/// This is similar to mae_error_functor but here we sum the *relative* errors.
-/// The idea is that the absolute difference of `1` between `6` and `5` is more
-/// significant than the same absolute difference between `1000001` and
-/// `1000000`.
-/// The mathematically precise way to express this notion is to calculate the
-/// relative difference.
+/// The evaluator uses 2% of the median absolute training target. The offset
+/// defaults to 0.01 when the median is zero or unavailable.
 ///
 /// \see
 /// - rmae_evaluator
@@ -237,12 +240,13 @@ template<Individual P>
 class rmae_error_functor
 {
 public:
-  explicit rmae_error_functor(const P &);
+  explicit rmae_error_functor(const P &, double epsilon = 0.01);
 
   [[nodiscard]] std::optional<double> operator()(const example &) const;
 
 private:
   basic_reg_oracle<P, false> oracle_;
+  double epsilon_;
 };
 
 ///
@@ -326,13 +330,17 @@ private:
 };
 
 template<Individual P>
-inline constexpr bool parallel_safe_example_evaluator<mae_error_functor<P>> = true;
+inline constexpr bool parallel_safe_example_evaluator<mae_error_functor<P>> =
+  true;
 template<Individual P>
-inline constexpr bool parallel_safe_example_evaluator<rmae_error_functor<P>> = true;
+inline constexpr bool parallel_safe_example_evaluator<rmae_error_functor<P>> =
+  true;
 template<Individual P>
-inline constexpr bool parallel_safe_example_evaluator<mse_error_functor<P>> = true;
+inline constexpr bool parallel_safe_example_evaluator<mse_error_functor<P>> =
+  true;
 template<Individual P>
-inline constexpr bool parallel_safe_example_evaluator<count_error_functor<P>> = true;
+inline constexpr bool parallel_safe_example_evaluator<count_error_functor<P>> =
+  true;
 
 ///
 /// Evaluator based on the number of matches.

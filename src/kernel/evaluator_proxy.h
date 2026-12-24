@@ -46,6 +46,20 @@ class evaluator_proxy
 public:
   evaluator_proxy(E, bitwidth);
 
+  ///
+  /// Refreshes the wrapped evaluator's training statistics when supported.
+  ///
+  /// \note
+  /// Does not invalidate the internal cache; callers must call `clear()` if
+  /// `prepare_training()` changes training statistics used for fitness
+  /// computation.
+  ///
+  void prepare_training()
+  {
+    if constexpr (requires { eva_.prepare_training(); })
+      eva_.prepare_training();
+  }
+
   // Serialization.
   bool load(std::istream &);
   bool save(std::ostream &) const;
