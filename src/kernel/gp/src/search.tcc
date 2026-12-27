@@ -46,12 +46,6 @@ template<class P>
 
 }  // namespace internal
 
-[[nodiscard]] constexpr std::underlying_type_t<metric_flags> operator&(
-  metric_flags f1, metric_flags f2)
-{
-  return std::to_underlying(f1) & std::to_underlying(f2);
-}
-
 ///
 /// Builds a new search class, user chooses the evaluator.
 ///
@@ -62,7 +56,7 @@ template<class P>
 ///
 template<template<class> class ES, Evaluator E>
 basic_search<ES, E>::basic_search(problem &p, metric_flags m)
-  : ultra::basic_search<ES, E>(p, E(p.data)), metrics_(m)
+  : ultra::basic_search<ES, E>(p, E(p.data)), requested_metrics_(m), metrics_(m)
 {
   Ensures(this->is_valid());
 }
@@ -107,8 +101,9 @@ problem &basic_search<ES, E>::prob() const noexcept
 /// \param[in] prg best individual from the evolution run just finished
 /// \return        measurements about the individual
 ///
-/// Fitness and accuracy are calculated by default. Additional metrics must be
-/// explicitly requested in the basic_search constructor.
+/// Fitness is always calculated. By default, classification problems also
+/// report accuracy and regression problems report R2. Additional metrics must
+/// be explicitly requested in the basic_search constructor.
 ///
 /// \warning
 /// Can be very time consuming.
@@ -121,12 +116,35 @@ basic_search<ES, E>::calculate_metrics(const individual_t &prg) const
   const auto prg_predictor(predictor(prg));
 
   if constexpr (ClassificationPredictor<decltype(prg_predictor)>)
-    if ((metrics_ & metric_flags::accuracy) && prob().classification())
-    {
+  {
+    if (has_flag(metrics_, metric_flags::accuracy) && prob().classification())
       ret.accuracy = metrics::accuracy(prg_predictor, prob().data.selected());
-    }
+  }
+
+  if constexpr (RegressionPredictor<decltype(prg_predictor)>)
+  {
+    if (has_flag(metrics_, metric_flags::r2) && !prob().classification())
+      ret.r2 = metrics::r2(prg_predictor, prob().data.selected());
+  }
 
   return ret;
+}
+
+template<template<class> class ES, Evaluator E>
+void basic_search<ES, E>::init(const model_measurements<fitness_t> &threshold)
+{
+  ultra::basic_search<ES, E>::init(threshold);
+
+  Expects(!threshold.accuracy || prob().classification());
+  Expects(!threshold.r2 || !prob().classification());
+
+  metrics_ = requested_metrics_;
+
+  if (threshold.accuracy)
+    metrics_ |= metric_flags::accuracy;
+
+  if (threshold.r2)
+    metrics_ |= metric_flags::r2;
 }
 
 ///

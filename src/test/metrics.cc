@@ -17,6 +17,8 @@
 
 #include "test/fixture1.h"
 
+#include <cmath>
+#include <limits>
 #include <sstream>
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
@@ -24,6 +26,77 @@
 
 TEST_SUITE("Metrics")
 {
+
+TEST_CASE("R2 compares squared error with the mean predictor")
+{
+  using namespace ultra;
+
+  const auto score([](const char *rows)
+  {
+    std::istringstream input(rows);
+    const src::dataframe data(input, src::dataframe::params{}.no_header());
+    REQUIRE_FALSE(data.empty());
+    return src::metrics::r2([](const auto &x) { return x[0]; }, data);
+  });
+
+  SUBCASE("Non-constant targets")
+  {
+    CHECK(score("1.0,1.0\n2.0,2.0\n3.0,3.0\n") == doctest::Approx(1.0));
+    CHECK(score("1.0,2.0\n2.0,2.0\n3.0,2.0\n") == doctest::Approx(0.0));
+    CHECK(score("1.0,1.0\n2.0,2.0\n3.0,2.0\n") == doctest::Approx(0.5));
+    CHECK(score("1.0,0.0\n2.0,0.0\n3.0,0.0\n") == doctest::Approx(-6.0));
+  }
+
+  SUBCASE("Constant targets")
+  {
+    CHECK(score("2.0,2.0\n2.0,2.0\n") == doctest::Approx(1.0));
+    CHECK(score("2.0,1.0\n2.0,3.0\n") == doctest::Approx(0.0));
+  }
+
+  SUBCASE("Single example")
+  {
+    CHECK(score("2.0,2.0\n") == doctest::Approx(1.0));
+    CHECK(score("2.0,3.0\n") == doctest::Approx(0.0));
+  }
+
+  SUBCASE("Large offset with small variance")
+  {
+    CHECK(score("1000000000001.0,1000000000001.0\n"
+                "1000000000002.0,1000000000002.0\n"
+                "1000000000003.0,1000000000002.0\n") == doctest::Approx(0.5));
+  }
+
+  SUBCASE("The target mean lies halfway between adjacent doubles")
+  {
+    CHECK(score("10000000000000002.0,10000000000000000.0\n"
+                "10000000000000000.0,10000000000000000.0\n")
+          == doctest::Approx(-1.0));
+    CHECK(score("10000000000000000.0,10000000000000000.0\n"
+                "10000000000000002.0,10000000000000000.0\n")
+          == doctest::Approx(-1.0));
+  }
+}
+
+TEST_CASE("R2 penalises a missing or non-finite prediction")
+{
+  using namespace ultra;
+
+  std::istringstream input("1.0,1.0\n2.0,2.0\n3.0,3.0\n");
+  const src::dataframe data(input);
+  constexpr auto inf(std::numeric_limits<double>::infinity());
+  value_t invalid;
+  SUBCASE("Missing") {}
+  SUBCASE("Infinity") { invalid = inf; }
+  SUBCASE("NaN") { invalid = std::numeric_limits<double>::quiet_NaN(); }
+
+  const auto predict([&](const auto &x)
+  {
+    return std::get<D_DOUBLE>(x[0]) > 2.0 ? invalid : x[0];
+  });
+  const double score(src::metrics::r2(predict, data));
+  CHECK(std::isinf(score));
+  CHECK(score < 0.0);
+}
 
 TEST_CASE("mae accepts plain predictor")
 {

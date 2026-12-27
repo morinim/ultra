@@ -259,6 +259,8 @@ template<Individual I, Fitness F> void search_log::save_summary(
           set_text(doc, "fitness", *threshold.fitness);
         if (threshold.accuracy)
           set_text(doc, "accuracy", *threshold.accuracy);
+        if (threshold.r2)
+          set_text(doc, "r2", *threshold.r2);
       }
 
       {
@@ -278,6 +280,8 @@ template<Individual I, Fitness F> void search_log::save_summary(
           set_text(doc, "fitness", *stats.best_measurements().fitness);
         if (stats.best_measurements().accuracy)
           set_text(doc, "accuracy", *stats.best_measurements().accuracy);
+        if (stats.best_measurements().r2)
+          set_text(doc, "r2", *stats.best_measurements().r2);
         set_text(doc, "run", stats.best_run());
 
         std::ostringstream ss;
@@ -304,6 +308,8 @@ template<Individual I, Fitness F> void search_log::save_summary(
             set_text(doc, "fitness", *e.best_measurements.fitness);
           if (e.best_measurements.accuracy)
             set_text(doc, "accuracy", *e.best_measurements.accuracy);
+          if (e.best_measurements.r2)
+            set_text(doc, "r2", *e.best_measurements.r2);
         }
       }  // run_measurements
     }  // summary

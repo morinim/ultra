@@ -954,6 +954,33 @@ TEST_CASE("CLI defaults place HTML reports in each command directory and honor -
 
 TEST_CASE("results_snapshot ranks run_measurements best-first")
 {
+  SUBCASE("R2 breaks fitness ties before the run ID")
+  {
+    tinyxml2::XMLDocument doc;
+    REQUIRE(doc.Parse(
+      "<ultra><summary><runs>4</runs><threshold><r2>-0.5</r2></threshold>"
+      "<run_measurements>"
+      "<run id='0'><fitness>-1</fitness></run>"
+      "<run id='1'><fitness>-1</fitness><r2>-2</r2></run>"
+      "<run id='3'><fitness>-1</fitness><r2>-0.5</r2></run>"
+      "<run id='2'><fitness>-1</fitness><r2>-0.5</r2></run>"
+      "</run_measurements></summary></ultra>") == tinyxml2::XML_SUCCESS);
+
+    const summary_data summary(doc);
+    REQUIRE(summary.threshold.r2);
+    CHECK(*summary.threshold.r2 == doctest::Approx(-0.5));
+    rs::collection_t coll;
+    coll.push_back({.name = "Regression", .current = summary});
+    const results_snapshot snap(coll);
+    REQUIRE(snap.datasets.size() == 1);
+    const auto &runs(snap.datasets[0].current.run_measurements);
+    REQUIRE(runs.size() == 4);
+    CHECK(runs[0].id == 2);
+    CHECK(runs[1].id == 3);
+    CHECK(runs[2].id == 1);
+    CHECK(runs[3].id == 0);
+  }
+
   SUBCASE("XML run_measurements stay unranked in summary_data and rank in snapshot")
   {
     const std::string xml(

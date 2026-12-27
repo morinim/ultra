@@ -99,7 +99,7 @@ void console_reporter::operator()(const evolution_snapshot<F> &s) const
 /// \param[in] s run number, tag and measurements for each evaluation phase
 ///
 /// Prints one line for training and a second for validation when available.
-/// Each line shows fitness and, when available, accuracy as a percentage.
+/// Each line shows fitness and, when available, accuracy or R2.
 ///
 template<Fitness F>
 void console_reporter::operator()(const search_snapshot<F> &s) const
@@ -115,12 +115,14 @@ void console_reporter::operator()(const search_snapshot<F> &s) const
     const auto phase(s.measurements.size() <= std::size(phase_names)
                      ? std::string(phase_names[i])
                      : "PHASE" + std::to_string(i));
-    std::string accuracy;
+    std::string metric;
     if (m.accuracy)
-      accuracy = std::format("{:.6g}%", *m.accuracy * 100.0);
+      metric = std::format("  Accuracy: {:.6g}%", *m.accuracy * 100.0);
+    else if (m.r2)
+      metric = std::format("  R2: {:.6g}", *m.r2);
 
-    ultraPAROUT("{}Run {} {}. Fitness: {}  Accuracy: {}",
-                tag, s.run, phase, internal::streamed(*m.fitness), accuracy);
+    ultraPAROUT("{}Run {} {}. Fitness: {}{}",
+                tag, s.run, phase, internal::streamed(*m.fitness), metric);
     ++i;
   }
 }

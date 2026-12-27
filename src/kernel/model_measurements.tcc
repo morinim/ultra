@@ -18,10 +18,12 @@
 #define      ULTRA_MODEL_MEASUREMENTS_TCC
 
 template<Fitness F>
-model_measurements<F>::model_measurements(const F &f, double a)
-  : fitness(f), accuracy(a)
+model_measurements<F>::model_measurements(const F &f, std::optional<double> a,
+                                          std::optional<double> r)
+  : fitness(f), accuracy(a), r2(r)
 {
-  Expects(in_0_1(a));
+  Expects(!a || in_0_1(*a));
+  Expects(!r2 || *r2 <= 1.0);
 }
 
 ///
@@ -30,7 +32,22 @@ model_measurements<F>::model_measurements(const F &f, double a)
 template<Fitness F>
 bool model_measurements<F>::empty() const noexcept
 {
-  return !fitness.has_value() && !accuracy.has_value();
+  return !fitness.has_value() && !accuracy.has_value() && !r2.has_value();
+}
+
+///
+/// Ranks measurements in descending lexicographic order by fitness, accuracy
+/// and R2. Present values rank ahead of missing values.
+///
+/// \pre No measurement contains NaN.
+/// \related model_measurements
+///
+template<Fitness F>
+bool ranks_before(const model_measurements<F> &lhs,
+                  const model_measurements<F> &rhs) noexcept
+{
+  return std::tie(lhs.fitness, lhs.accuracy, lhs.r2)
+         > std::tie(rhs.fitness, rhs.accuracy, rhs.r2);
 }
 
 ///
@@ -45,16 +62,20 @@ template<Fitness F>
 auto operator<=>(const model_measurements<F> &lhs,
                  const model_measurements<F> &rhs) noexcept
 {
-  if (lhs.fitness <= rhs.fitness && lhs.accuracy <= rhs.accuracy
-      && (lhs.fitness < rhs.fitness || lhs.accuracy < rhs.accuracy))
-    return std::partial_ordering::less;
-  if (lhs.fitness >= rhs.fitness && lhs.accuracy >= rhs.accuracy
-      && (lhs.fitness > rhs.fitness || lhs.accuracy > rhs.accuracy))
-    return std::partial_ordering::greater;
-  if (lhs == rhs)
-    return std::partial_ordering::equivalent;
+  using ordering = std::partial_ordering;
 
-  return std::partial_ordering::unordered;  // {12, 50} <=> {10, 60}
+  if (lhs == rhs)
+    return ordering::equivalent;
+
+  if (lhs.fitness <= rhs.fitness && lhs.accuracy <= rhs.accuracy
+      && lhs.r2 <= rhs.r2)
+    return ordering::less;
+
+  if (lhs.fitness >= rhs.fitness && lhs.accuracy >= rhs.accuracy
+      && lhs.r2 >= rhs.r2)
+    return ordering::greater;
+
+  return std::partial_ordering::unordered;  // {12, .5, .7} <=> {10, .6, .7}
 }
 
 ///
@@ -93,6 +114,17 @@ bool model_measurements<F>::load(std::istream &is)
       tmp.accuracy = tmp_accuracy;
   }
 
+  unsigned has_r2;
+  if (!(is >> has_r2))
+    return false;
+  if (has_r2)
+  {
+    if (double r; !load_float_from_stream(is, &r) || !(r <= 1.0))
+      return false;
+    else
+      tmp.r2 = r;
+  }
+
   *this = tmp;
 
   return true;
@@ -114,14 +146,23 @@ bool model_measurements<F>::save(std::ostream &os) const
       return false;
   }
   else
-    os << "0";
-
-  os << '\n';
+    os << "0\n";
 
   if (accuracy.has_value())
   {
     os << "1 ";
     if (!save_float_to_stream(os, *accuracy))
+      return false;
+  }
+  else
+    os << "0";
+
+  os << '\n';
+
+  if (r2.has_value())
+  {
+    os << "1 ";
+    if (!save_float_to_stream(os, *r2))
       return false;
   }
   else

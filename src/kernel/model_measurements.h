@@ -14,6 +14,7 @@
 #define      ULTRA_MODEL_MEASUREMENTS_H
 
 #include <optional>
+#include <tuple>
 
 #include "kernel/fitness.h"
 #include "utility/misc.h"
@@ -27,7 +28,9 @@ template<Fitness F>
 struct model_measurements
 {
   model_measurements() = default;
-  model_measurements(const F &, double);
+  explicit model_measurements(const F &f) : fitness(f) {}
+  model_measurements(const F &, std::optional<double> accuracy,
+                     std::optional<double> r2 = {});
 
   [[nodiscard]] bool empty() const noexcept;
 
@@ -40,7 +43,12 @@ struct model_measurements
 
   std::optional<F> fitness {};
   std::optional<double> accuracy {};
+  std::optional<double> r2 {};
 };
+
+template<Fitness F>
+[[nodiscard]] bool ranks_before(const model_measurements<F> &,
+                                const model_measurements<F> &) noexcept;
 
 template<Fitness F>
 [[nodiscard]] auto operator<=>(const model_measurements<F> &,

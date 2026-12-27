@@ -31,13 +31,31 @@ template<Individual P = gp::individual> class search;
 
 enum class metric_flags : unsigned
 {
-  nothing = 0x0000,
+  nothing    = 0x0000,
 
-  accuracy = 1 << 0,
-  f1_score = 1 << 1,
+  accuracy   = 1 << 0,
+  f1_score   = 1 << 1,
+  r2         = 1 << 2,
 
+  defaults   = accuracy | r2,
   everything = 0xFFFF
 };
+
+}  // namespace ultra::src
+
+namespace ultra
+{
+template<> struct is_bitmask_enum<src::metric_flags> : std::true_type {};
+}
+
+namespace ultra::src
+{
+
+using ultra::operator|;
+using ultra::operator|=;
+using ultra::operator&;
+using ultra::operator^;
+using ultra::operator~;
 
 ///
 /// Drives the search for solutions of symbolic regression / classification
@@ -50,7 +68,7 @@ public:
   using individual_t = typename ultra::basic_search<ES, E>::individual_t;
   using fitness_t = typename ultra::basic_search<ES, E>::fitness_t;
 
-  explicit basic_search(problem &, metric_flags = metric_flags::accuracy);
+  explicit basic_search(problem &, metric_flags = metric_flags::defaults);
 
   [[nodiscard]] auto predictor(const individual_t &) const;
 
@@ -59,6 +77,7 @@ protected:
   [[nodiscard]] model_measurements<fitness_t> calculate_metrics(
     const individual_t &) const override;
 
+  void init(const model_measurements<fitness_t> &) override;
   void tune_parameters() override;
 
 private:
@@ -67,7 +86,8 @@ private:
   [[nodiscard]] problem &prob() const noexcept;
 
   // ---- Private data members ----
-  metric_flags metrics_;  // metrics we have to calculate during the search
+  metric_flags requested_metrics_;  // metrics requested at construction
+  metric_flags metrics_;            // effective metrics for the current run
 };  // class basic_search
 
 ///
@@ -90,7 +110,7 @@ public:
   using evolution_config_t = ultra::evolution_config<P, fitness_t>;
 
   // ---- Constructor ----
-  explicit search(problem &, metric_flags = metric_flags::accuracy);
+  explicit search(problem &, metric_flags = metric_flags::defaults);
 
   // ---- Run ----
   search_stats<P, fitness_t> run(unsigned = 1,

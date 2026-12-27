@@ -35,7 +35,7 @@ basic_search<ES, E>::basic_search(problem &prob, E eva)
 /// Called once per invocation of `run()`, before the first training setup.
 ///
 template<template<class> class ES, Evaluator E>
-void basic_search<ES, E>::init()
+void basic_search<ES, E>::init(const model_measurements<fitness_t> &)
 {
   tune_parameters();
 
@@ -134,7 +134,7 @@ search_stats<typename basic_search<ES, E>::individual_t,
 basic_search<ES, E>::run(unsigned n,
                          const model_measurements<fitness_t> &threshold)
 {
-  init();
+  init(threshold);
 
   shake_function_callback_t shake([this](unsigned g)
   {

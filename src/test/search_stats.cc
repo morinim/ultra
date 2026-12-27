@@ -116,6 +116,23 @@ TEST_CASE_FIXTURE(
   CHECK(s.success_rate(thr) == doctest::Approx(3.0 / 5.0));
 }
 
+TEST_CASE("R2 threshold can exclude the run with the highest fitness")
+{
+  ultra::search_stats<individual_t, fitness_t> s;
+  const individual_t ind;
+  s.update(ind, measurements_t(3.0, std::nullopt, .8), 1ms);
+  s.update(ind, measurements_t(2.0, std::nullopt, .9), 1ms);
+  s.update(ind, measurements_t(1.0), 1ms);
+
+  measurements_t threshold;
+  threshold.r2 = .9;
+  const auto good(s.good_runs(threshold));
+  CHECK(s.best_run() == 0);
+  CHECK(good.size() == 1);
+  CHECK(good.contains(1));
+  CHECK(s.success_rate(threshold) == doctest::Approx(1.0 / 3.0));
+}
+
 TEST_CASE_FIXTURE(fixture1,
                   "invariant: if there is a good run, best_run is good")
 {
@@ -179,6 +196,29 @@ TEST_CASE_FIXTURE(
   CHECK(*runs[0].best_measurements.accuracy == doctest::Approx(0.95));
   CHECK(*runs[1].best_measurements.accuracy == doctest::Approx(0.80));
   CHECK(*runs[2].best_measurements.accuracy == doctest::Approx(0.70));
+
+  // A higher R2 cannot compensate for lower accuracy.
+  const individual_t ind;
+  s.update(ind, measurements_t(10.0, 0.80, 1.0), 1ms);
+  CHECK(s.best_run() == 1);
+}
+
+TEST_CASE("R2 breaks fitness ties when accuracy is absent")
+{
+  ultra::search_stats<individual_t, fitness_t> s;
+  const individual_t ind;
+  s.update(ind, measurements_t(10.0), 1ms);
+  s.update(ind, measurements_t(10.0, std::nullopt, -2.0), 1ms);
+  s.update(ind, measurements_t(10.0, std::nullopt, -0.5), 1ms);
+  s.update(ind, measurements_t(10.0, std::nullopt, -0.5), 1ms);
+
+  const auto runs(s.run_summaries());
+  REQUIRE(runs.size() == 4);
+  CHECK(s.best_run() == 2);
+  CHECK(runs[0].run == 2);
+  CHECK(runs[1].run == 3);
+  CHECK(runs[2].run == 1);
+  CHECK(runs[3].run == 0);
 }
 
 TEST_CASE_FIXTURE(fixture1, "run_summaries returns all runs ordered best-first")

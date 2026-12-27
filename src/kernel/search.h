@@ -74,6 +74,7 @@ protected:
   // ---- Template methods ----
   [[nodiscard]] virtual model_measurements<fitness_t> calculate_metrics(
     const individual_t &) const;
+  virtual void init(const model_measurements<fitness_t> &);
 
   virtual void tune_parameters();
 
@@ -89,9 +90,6 @@ protected:
   refinement_callback_t refinement_callback_ {};
 
 private:
-  // Template method of the `basic_search::run` member function.
-  virtual void init();
-
   bool load();
 
   search_reporter<fitness_t> reporter_ {console_reporter{}};

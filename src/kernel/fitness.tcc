@@ -175,6 +175,8 @@ requires std::floating_point<std::ranges::range_value_t<F>>
     save_float_to_stream(out, v);
   }
 
+  out << '\n';
+
   return out.good();
 }
 
@@ -195,7 +197,12 @@ bool load(std::istream &in, F *f)
 template<std::integral F>
 bool load(std::istream &in, F *f)
 {
-  return in >> *f;
+  F tmp;
+  if (!(in >> tmp))
+    return false;
+
+  *f = tmp;
+  return true;
 }
 
 #endif  // include guard

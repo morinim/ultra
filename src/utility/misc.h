@@ -251,6 +251,12 @@ template<bitmask_enum E>
   return static_cast<E>(std::to_underlying(lhs) | std::to_underlying(rhs));
 }
 
+template<bitmask_enum E>
+constexpr E &operator|=(E &lhs, E rhs) noexcept
+{
+  return lhs = lhs | rhs;
+}
+
 ///
 /// Bitwise AND operator for bitmask-enabled enums.
 ///

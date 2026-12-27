@@ -70,6 +70,7 @@ namespace
   if (threshold.fitness)
     ret.threshold.fitness = ultra::fitnd{*threshold.fitness};
   ret.threshold.accuracy = threshold.accuracy;
+  ret.threshold.r2 = threshold.r2;
 
   const auto summaries(stats.run_summaries());
   ret.run_measurements.reserve(summaries.size());
@@ -79,6 +80,7 @@ namespace
     if (e.best_measurements.fitness)
       mm.fitness = ultra::fitnd{*e.best_measurements.fitness};
     mm.accuracy = e.best_measurements.accuracy;
+    mm.r2 = e.best_measurements.r2;
     ret.run_measurements.emplace_back(
       static_cast<unsigned>(e.run), std::move(mm));
   }

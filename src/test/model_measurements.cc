@@ -67,6 +67,42 @@ TEST_CASE("Base")
   CHECK(partially_empty2 < partially_empty3);
 }
 
+TEST_CASE("Run ranking resolves measurements with no Pareto dominance")
+{
+  using namespace ultra;
+
+  const model_measurements a(2.0, .8, -.5);
+  const model_measurements b(1.0, .9, .7);
+  CHECK((a <=> b) == std::partial_ordering::unordered);
+  CHECK(ranks_before(a, b));
+  CHECK_FALSE(ranks_before(b, a));
+  CHECK_FALSE(ranks_before(a, a));
+  CHECK(ranks_before(a, model_measurements(2.0, .8)));
+  CHECK(ranks_before(a, model_measurements(2.0, .7, .9)));
+  CHECK(ranks_before(a, model_measurements<double>{}));
+}
+
+TEST_CASE("R2 ordering")
+{
+  using namespace ultra;
+
+  const model_measurements negative(-5.0, std::nullopt, -2.0);
+  const model_measurements perfect(-5.0, std::nullopt, 1.0);
+  CHECK(negative > model_measurements(-5.0));
+  CHECK(negative < perfect);
+  CHECK(perfect > negative);
+
+  model_measurements<double> threshold;
+  threshold.r2 = 1.0;
+  CHECK(!threshold.empty());
+  CHECK(perfect >= threshold);
+  CHECK((negative <=> threshold) == std::partial_ordering::unordered);
+
+  const model_measurements fitter(-1.0, std::nullopt, .9);
+  CHECK((fitter <=> perfect) == std::partial_ordering::unordered);
+  CHECK((perfect <=> fitter) == std::partial_ordering::unordered);
+}
+
 TEST_CASE("Serialization")
 {
   using namespace ultra;
@@ -84,6 +120,29 @@ TEST_CASE("Serialization")
 
     CHECK(*m.fitness == doctest::Approx(*m1.fitness));
     CHECK(*m.accuracy == doctest::Approx(*m1.accuracy));
+  }
+
+  SUBCASE("R2 present then absent")
+  {
+    const model_measurements regression(-5.0, std::nullopt, -1.25);
+    const model_measurements classification(-5.0, .8);
+    REQUIRE(regression.save(ss));
+    REQUIRE(classification.save(ss));
+
+    model_measurements<double> loaded;
+    REQUIRE(loaded.load(ss));
+    CHECK(loaded == regression);
+    REQUIRE(loaded.load(ss));
+    CHECK(loaded == classification);
+  }
+
+  SUBCASE("Missing R2 value leaves measurements unchanged")
+  {
+    const model_measurements original(-5.0, std::nullopt, .95);
+    auto loaded(original);
+    ss << "0 0 1";
+    CHECK(!loaded.load(ss));
+    CHECK(loaded == original);
   }
 
   SUBCASE("Empty")

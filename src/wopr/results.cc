@@ -22,7 +22,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <compare>
 #include <expected>
 #include <format>
 #include <fstream>
@@ -64,11 +63,6 @@ namespace
          && std::ranges::all_of(*f, [](double v) { return std::isfinite(v); });
 }
 
-[[nodiscard]] bool is_finite_accuracy(const std::optional<double> &a) noexcept
-{
-  return a && std::isfinite(*a);
-}
-
 [[nodiscard]] bool rank_better(
   const summary_data::run_measurement &lhs,
   const summary_data::run_measurement &rhs) noexcept
@@ -76,34 +70,7 @@ namespace
   const auto &[lhs_id, lhs_m] = lhs;
   const auto &[rhs_id, rhs_m] = rhs;
 
-  const bool l_fit_ok(is_finite_fitness(lhs_m.fitness));
-  const bool r_fit_ok(is_finite_fitness(rhs_m.fitness));
-  if (l_fit_ok != r_fit_ok)
-    return l_fit_ok;
-
-  if (l_fit_ok)
-  {
-    const auto ord(*lhs_m.fitness <=> *rhs_m.fitness);
-    if (ord == std::partial_ordering::greater)
-      return true;
-    if (ord == std::partial_ordering::less)
-      return false;
-  }
-
-  const bool l_acc_ok(is_finite_accuracy(lhs_m.accuracy));
-  const bool r_acc_ok(is_finite_accuracy(rhs_m.accuracy));
-  if (l_acc_ok != r_acc_ok)
-    return l_acc_ok;
-
-  if (l_acc_ok)
-  {
-    if (*lhs_m.accuracy > *rhs_m.accuracy)
-      return true;
-    if (*rhs_m.accuracy > *lhs_m.accuracy)
-      return false;
-  }
-
-  return lhs_id < rhs_id;
+  return lhs_m == rhs_m ? lhs_id < rhs_id : ranks_before(lhs_m, rhs_m);
 }
 
 template<typename T>
@@ -123,6 +90,15 @@ bool read_xml_stream(const tinyxml2::XMLElement *e, T &out)
   }
 
   return false;
+}
+
+[[nodiscard]] std::optional<double> read_r2(const tinyxml2::XMLElement *parent)
+{
+  const auto *e(parent->FirstChildElement("r2"));
+  double r;
+  if (e && e->QueryDoubleText(&r) == tinyxml2::XML_SUCCESS && r <= 1.0)
+    return r;
+  return std::nullopt;
 }
 
 void parse_run_measurements(const tinyxml2::XMLElement *parent,
@@ -150,6 +126,8 @@ void parse_run_measurements(const tinyxml2::XMLElement *parent,
 
     if (const auto *e = run_el->FirstChildElement("accuracy"))
       mm.accuracy = e->DoubleText(0.0);
+
+    mm.r2 = read_r2(run_el);
 
     out.emplace_back(id, std::move(mm));
   }
@@ -227,6 +205,7 @@ summary_data::summary_data(const tinyxml2::XMLDocument &doc)
     if (double acc;
         read_xml_stream(h_thr.FirstChildElement("accuracy").ToElement(), acc))
       threshold.accuracy = acc;
+    threshold.r2 = read_r2(thr_el);
   }
 
   if (const auto *rm_el =
@@ -546,6 +525,15 @@ namespace
   out.best_prg = summary.best_prg;
 
   auto sorted(summary.run_measurements);
+  for (auto &[id, m] : sorted)
+  {
+    if (!is_finite_fitness(m.fitness))
+      m.fitness.reset();
+    if (m.accuracy && !std::isfinite(*m.accuracy))
+      m.accuracy.reset();
+    if (m.r2 && !(*m.r2 <= 1.0))
+      m.r2.reset();
+  }
   std::ranges::sort(sorted, rank_better);
   out.run_measurements.reserve(sorted.size());
   for (const auto &[id, measurements] : sorted)

@@ -60,6 +60,58 @@ template<ClassificationPredictor P>
 }
 
 ///
+/// Computes the coefficient of determination (\f$R^2\f$) in one pass.
+///
+/// \param[in] p regression predictor
+/// \param[in] d non-empty regression dataset
+/// \return      the score, or negative infinity if a prediction is missing
+///              or either sum of squares is non-finite
+///
+/// For non-constant targets, a score of 1 indicates perfect predictions,
+/// 0 indicates the same squared error as predicting the target mean, and
+/// negative scores indicate greater error than that baseline.
+///
+/// For constant targets, the score is 1 for perfect predictions and 0
+/// otherwise.
+///
+template<RegressionPredictor P>
+[[nodiscard]] double r2(const P &p, const dataframe &d)
+{
+  Expects(!d.classes());
+  Expects(d.size());
+
+  const double offset(label_as<D_DOUBLE>(d.front()));
+  double mean(0.0), ss_tot(0.0), ss_res(0.0);
+  std::size_t n(0);
+
+  for (const auto &e : d)
+  {
+    const auto res(p(e.input));
+    if (!has_value(res))
+      return -std::numeric_limits<double>::infinity();
+
+    const double y(label_as<D_DOUBLE>(e));
+    const double err(y - lexical_cast<D_DOUBLE>(res));
+
+    ss_res += err * err;
+
+    // Centre targets to preserve small differences in Welford's running mean.
+    const double centred(y - offset);
+    const double delta(centred - mean);
+    mean += delta / static_cast<double>(++n);
+    ss_tot += delta * (centred - mean);
+  }
+
+  if (!std::isfinite(ss_res) || !std::isfinite(ss_tot))
+    return -std::numeric_limits<double>::infinity();
+
+  if (ss_tot == 0.0)
+    return ss_res == 0.0 ? 1.0 : 0.0;
+
+  return 1.0 - ss_res / ss_tot;
+}
+
+///
 /// Mean absolute error for regression problems.
 ///
 /// Missing predictions are ignored. If no valid prediction is produced, the

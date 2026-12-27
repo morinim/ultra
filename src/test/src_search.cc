@@ -15,6 +15,7 @@
 #include "kernel/gp/primitive/real.h"
 #include "kernel/gp/src/holdout_validation.h"
 #include "kernel/gp/src/search.h"
+#include "kernel/gp/src/variable.h"
 #include "kernel/de/numerical_refiner.h"
 #include "kernel/random.h"
 
@@ -22,6 +23,7 @@
 #include "third_party/doctest/doctest.h"
 
 #include <atomic>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <stop_token>
@@ -147,12 +149,87 @@ TEST_CASE("Search prepares training initially and on context changes")
   CHECK(clear_counts == expected_clears);
 }
 
+TEST_CASE_TEMPLATE("Metric selection preserves fitness and respects the problem type",
+                   E, ultra::src::search<>::class_evaluator_t,
+                   ultra::src::search<>::reg_evaluator_t)
+{
+  using namespace ultra;
+  using flags = src::metric_flags;
+
+  constexpr bool classification(std::same_as<E, src::search<>::class_evaluator_t>);
+
+  std::istringstream training(classification
+    ? "A,0.0\nB,1.0\nA,0.1\nB,0.9\n"
+    : "-2.0,-1.0\n0.0,0.0\n2.0,1.0\n4.0,2.0\n");
+  src::problem prob(training);
+  const auto *add(prob.insert<real::add>());
+  src::variable x(0, "X0");
+  const gp::individual ind({{add, {&x, &x}}});
+
+  using base = src::basic_search<std_es, E>;
+  struct probe : base
+  {
+    using base::base;
+    using base::calculate_metrics;
+  };
+
+  const auto score([&](flags metrics)
+  {
+    return probe(prob, metrics).calculate_metrics(ind);
+  });
+  const auto baseline(score(flags::nothing));
+  REQUIRE(baseline.fitness.has_value());
+  CHECK_FALSE(baseline.accuracy);
+  CHECK_FALSE(baseline.r2);
+
+  const auto defaults(probe(prob).calculate_metrics(ind));
+  CHECK(defaults.fitness == baseline.fitness);
+  CHECK(defaults.accuracy.has_value() == classification);
+  CHECK(defaults.r2.has_value() == !classification);
+  CHECK(score(flags::everything) == defaults);
+  CHECK(score(flags::accuracy) == (classification ? defaults : baseline));
+  CHECK(score(flags::r2) == (classification ? baseline : defaults));
+}
+
+TEST_CASE("Success thresholds enable disabled metrics")
+{
+  using namespace ultra;
+
+  random::engine().seed(73);
+  std::istringstream training;
+  model_measurements<double> threshold;
+  SUBCASE("Classification requires accuracy")
+  {
+    training.str("A,0.0\nB,1.0\nA,0.1\nB,0.9\n");
+    threshold.accuracy = 0.0;
+  }
+  SUBCASE("Regression requires R2")
+  {
+    training.str("-2.0,-1.0\n0.0,0.0\n2.0,1.0\n4.0,2.0\n");
+    threshold.r2 = std::numeric_limits<double>::lowest();
+  }
+
+  src::problem prob(training);
+  prob.insert<real::add>();
+  prob.params.evolution.generations = 1;
+  prob.params.population.individuals = 10;
+  prob.params.population.init_subgroups = 1;
+
+  src::search s(prob, src::metric_flags::nothing);
+  const auto stats(s.reporter({}).run(1, threshold));
+  REQUIRE(stats.runs() == 1);
+  const auto &m(stats.best_measurements());
+  CHECK(m.accuracy.has_value() == threshold.accuracy.has_value());
+  CHECK(m.r2.has_value() == threshold.r2.has_value());
+  CHECK(stats.success_rate(threshold) == doctest::Approx(1.0));
+}
+
 TEST_CASE("Search reports evolution and measurements to the same observer")
 {
   using namespace ultra;
 
   random::engine().seed(73);
-  std::istringstream training("-2.0, -1.0\n0.0, 0.0\n2.0, 1.0\n4.0, 2.0\n");
+  std::istringstream training("-1.0, -1.0\n1.0, 0.0\n3.0, 1.0\n5.0, 2.0\n");
   src::problem prob(training);
   prob.insert<real::add>();
   prob.params.evolution.generations = 1;
@@ -190,12 +267,26 @@ TEST_CASE("Search reports evolution and measurements to the same observer")
       CHECK(completed == results + 1);
       CHECK(snapshot.measurements.size() == phases);
       for (const auto &m : snapshot.measurements)
+      {
         CHECK(m.fitness.has_value());
+        CHECK(m.r2.has_value());
+        CHECK_FALSE(m.accuracy);
+      }
       ++results;
     }
   });
 
-  CHECK(s.run(2).runs() == 2);
+  const auto stats(s.run(2));
+  REQUIRE(stats.runs() == 2);
+  const auto dataset(phases == 2 ? src::dataset_t::validation
+                                 : src::dataset_t::training);
+  for (const auto &run : stats.run_summaries())
+  {
+    const auto predictor(s.predictor(run.best_individual));
+    REQUIRE(run.best_measurements.r2);
+    CHECK(*run.best_measurements.r2
+          == doctest::Approx(src::metrics::r2(*predictor, prob.data[dataset])));
+  }
   CHECK(results == 2);
   CHECK(s.reporter({}).config({.tag = "silent"}).run().runs() == 1);
   CHECK(results == 2);
