@@ -29,6 +29,7 @@
 #include <iostream>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <stop_token>
 #include <thread>
 #include <utility>
@@ -171,6 +172,11 @@ void run_live_report_worker(std::stop_token stoken,
       ultra::symbol_init::all);
     prob.params.evolution.generations = test.conf.generations;
     prob.params.common_random_numbers = test.conf.common_random_numbers;
+
+    if (test.conf.threshold.r2 && prob.classification())
+      throw std::invalid_argument("R² requires a regression dataset.");
+    if (test.conf.threshold.accuracy && !prob.classification())
+      throw std::invalid_argument("Accuracy requires a classification dataset.");
 
     ultra::src::search s(prob);
     auto sl(rs::make_search_log(dataset, test.xml_summary));

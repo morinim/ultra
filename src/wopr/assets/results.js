@@ -11,8 +11,8 @@
  */
 
 function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true } = {}) {
-  const thresholds = { acc: d.threshold_accuracy, fit: d.threshold_fitness };
-  const metrics = ["acc", "fit"].filter((key) => Number.isFinite(thresholds[key]));
+  const thresholds = { acc: d.threshold_accuracy, r2: d.threshold_r2, fit: d.threshold_fitness };
+  const metrics = Object.keys(thresholds).filter((key) => Number.isFinite(thresholds[key]));
   if (!metrics.length) {
     return {
       available: false,
@@ -33,7 +33,7 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
   const metric = metrics.includes(requestedMetric) ? requestedMetric : metrics[0];
   const scale = metric === "acc" ? 100 : 1;
   const configured = thresholds[metric] * scale;
-  const other = metric === "acc" ? "fit" : "acc";
+  const other = metrics.find((key) => key !== metric);
   const otherConfigured = Number.isFinite(thresholds[other])
     ? thresholds[other] * (other === "acc" ? 100 : 1)
     : null;
@@ -47,7 +47,8 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
     const measurements = (side && side.run_measurements) || [];
     const complete = Boolean(
       side && side.runs > 0 && measurements.length === side.runs &&
-      measurements.every((m) => metrics.every((key) => Number.isFinite(m[key])))
+      measurements.every((m) => metrics.every((key) =>
+        Number.isFinite(m[key]) || (key === "r2" && m.r2 === null)))
     );
     if (!complete) {
       unavailable.push({
@@ -60,7 +61,8 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
     }
 
     const values = measurements
-      .filter((m) => !Number.isFinite(thresholds[other]) || m[other] >= thresholds[other])
+      .filter((m) => metrics.every((key) => Number.isFinite(m[key]) &&
+        (key === metric || m[key] >= thresholds[key])))
       .map((m) => m[metric] * scale)
       .sort((a, b) => a - b);
 
@@ -101,7 +103,8 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
   const hi = allValues.reduce((a, b) => Math.max(a, b));
   const padding = (hi - lo || Math.abs(configured) || 1) * 0.05;
   const min = metric === "acc" ? Math.max(0, lo - padding) : lo - padding;
-  const max = metric === "acc" ? Math.min(100, hi + padding) : hi + padding;
+  const upper = metric === "acc" ? 100 : metric === "r2" ? 1 : Infinity;
+  const max = Math.min(upper, hi + padding);
   const thresholdsToPlot = Array.from(new Set([min, ...allValues, max])).sort((a, b) => a - b);
 
   const curves = rawCurves.map((c) => ({
@@ -529,7 +532,7 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
       return;
     }
 
-    const names = { acc: "Accuracy", fit: "Fitness" };
+    const names = { acc: "Accuracy", r2: "R²", fit: "Fitness" };
     if (sens.metrics.length > 1) {
       const label = h("label", { className: "note" }, "Vary threshold: ");
       const select = h("select", { "aria-label": "Threshold criterion" });
@@ -562,7 +565,8 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
         trigger: "axis",
         formatter(params) {
           const threshold = params[0].value[0];
-          return [`Threshold: ${fmtNum(threshold)}${sens.metric === "acc" ? "% accuracy" : " fitness"}`,
+          const unit = sens.metric === "acc" ? "% accuracy" : sens.metric === "r2" ? " R²" : " fitness";
+          return [`Threshold: ${fmtNum(threshold)}${unit}`,
             ...sens.curves.map((c) => `${c.name}: ${c.rateAt(threshold).toFixed(1)}% (${c.countAt(threshold)} of ${c.runs} runs)`)
           ].join("<br>");
         }
@@ -779,10 +783,14 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
         topIds.push(k < cur.length ? String(cur[k].id) : "");
       }
 
-      const fmtAcc = (acc) => acc !== null && acc !== undefined ? `${(acc * 100).toFixed(2)}%` : "";
+      const formatMetric = (entry) => {
+        if (Number.isFinite(entry.acc)) return `${(entry.acc * 100).toFixed(2)}%`;
+        if (Number.isFinite(entry.r2)) return `R² ${fmtNum(entry.r2)}`;
+        return entry.r2 === null ? "R² −∞" : "";
+      };
       const formatEliteLine = (label, entry) => {
-        const acc = fmtAcc(entry.acc);
-        return `${label} (Run ${entry.id}): ${fmtNum(entry.fit)}${acc ? ` (${acc})` : ""}`;
+        const score = formatMetric(entry);
+        return `${label} (Run ${entry.id}): ${fmtNum(entry.fit)}${score ? ` (${score})` : ""}`;
       };
 
       const series = [
@@ -801,7 +809,7 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
             fontSize: 9,
             formatter(p) {
               const e = cur[p.dataIndex];
-              return e ? fmtAcc(e.acc) : "";
+              return e ? formatMetric(e) : "";
             }
           },
           data: cur.map((e) => e.fit)

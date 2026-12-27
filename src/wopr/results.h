@@ -166,6 +166,7 @@ struct side_snapshot
     unsigned id {0};
     double fit {std::numeric_limits<double>::quiet_NaN()};
     double acc {std::numeric_limits<double>::quiet_NaN()};
+    double r2 {std::numeric_limits<double>::quiet_NaN()};
   };
 
   unsigned runs {0};
@@ -187,6 +188,7 @@ struct dataset_snapshot
   bool has_threshold {false};
   double threshold_fitness {std::numeric_limits<double>::quiet_NaN()};
   double threshold_accuracy {std::numeric_limits<double>::quiet_NaN()};
+  double threshold_r2 {std::numeric_limits<double>::quiet_NaN()};
   std::string remaining_label {};
   std::optional<rs::task_status> status {};
 

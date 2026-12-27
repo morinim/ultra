@@ -221,10 +221,11 @@ void check_checksum_matches(const std::string &xml_bytes)
                                          double mean,
                                          double stddev,
                                          double best_fitness,
-                                         double best_accuracy,
+                                         double best_score,
                                          int best_run,
                                          std::string_view best_code,
-                                         std::initializer_list<int> solutions)
+                                         std::initializer_list<int> solutions,
+                                         std::string_view metric = "accuracy")
 {
   // Inputs do not need a checksum tag; merge_summary parses only <summary>.
   std::ostringstream oss;
@@ -241,7 +242,7 @@ void check_checksum_matches(const std::string &xml_bytes)
       << "    </distributions>\n"
       << "    <best>\n"
       << "      <fitness>" << best_fitness << "</fitness>\n"
-      << "      <accuracy>" << best_accuracy << "</accuracy>\n"
+      << "      <" << metric << '>' << best_score << "</" << metric << ">\n"
       << "      <run>" << best_run << "</run>\n"
       << "      <code>" << best_code << "</code>\n"
       << "    </best>\n"
@@ -258,18 +259,20 @@ struct rm_entry
 {
   int id;
   double fitness;
-  double accuracy;
+  double score;
 };
 
 [[nodiscard]] std::string add_run_measurements(
-  std::string xml, std::initializer_list<rm_entry> runs)
+  std::string xml, std::initializer_list<rm_entry> runs,
+  std::string_view metric = "accuracy")
 {
   std::ostringstream rm;
   rm << std::setprecision(std::numeric_limits<double>::max_digits10)
      << "    <run_measurements>\n";
   for (const auto &r : runs)
     rm << "      <run id=\"" << r.id << "\"><fitness>" << r.fitness
-       << "</fitness><accuracy>" << r.accuracy << "</accuracy></run>\n";
+       << "</fitness><" << metric << '>' << r.score << "</" << metric
+       << "></run>\n";
   rm << "    </run_measurements>\n";
 
   const auto pos(xml.find("  </summary>"));
@@ -726,6 +729,41 @@ TEST_CASE("Thresholds must match when present in merged summaries")
     /*mean*/3.0, /*stddev*/0.0,
     /*best_fitness*/4.0, /*best_accuracy*/0.9,
     /*best_run*/0, /*best_code*/"B", /*solutions*/{0}));
+
+  SUBCASE("R2 survives merging and breaks fitness ties")
+  {
+    const auto regression([&](double score, std::string_view code)
+    {
+      return with_threshold(add_run_measurements(
+        make_input_xml(1, 1, 1.0, -1, 0, -1, score, 0, code, {0}, "r2"),
+        {{0, -1, score}}, "r2"), "<threshold><r2>-1</r2></threshold>");
+    });
+    write_all(a, regression(-1, "A"));
+    write_all(b, regression(-0.5, "B"));
+    REQUIRE(run_cli(a, b, out, err) == 0);
+
+    XMLDocument doc;
+    REQUIRE(doc.LoadFile(out.string().c_str()) == tinyxml2::XML_SUCCESS);
+    auto *summary(require_child(doc.FirstChildElement("ultra"), "summary"));
+    auto *threshold(require_child(summary, "threshold"));
+    CHECK(require_double(require_child(threshold, "r2")) == doctest::Approx(-1));
+    auto *best(require_child(summary, "best"));
+    CHECK_FALSE(best->FirstChildElement("accuracy"));
+    CHECK(require_double(require_child(best, "r2")) == doctest::Approx(-0.5));
+    CHECK(require_ll(require_child(best, "run")) == 1);
+    auto *runs(require_child(summary, "run_measurements"));
+    auto *first(require_child(runs, "run"));
+    CHECK(first->IntAttribute("id") == 1);
+    CHECK(require_double(require_child(first, "r2")) == doctest::Approx(-0.5));
+  }
+
+  SUBCASE("different R2 thresholds fail")
+  {
+    write_all(a, with_threshold(base_a, "<threshold><r2>0</r2></threshold>"));
+    write_all(b, with_threshold(base_b, "<threshold><r2>1</r2></threshold>"));
+    CHECK(run_cli(a, b, out, err) == 2);
+    CHECK(read_all(err).contains("mismatched thresholds"));
+  }
 
   SUBCASE("matching thresholds are preserved")
   {

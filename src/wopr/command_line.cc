@@ -338,7 +338,7 @@ Please enter your selection:)");
   run_cmd->add_option("--reference", run.ref_folder,
                       "Specify a directory containing reference results");
   run_cmd->add_option("--threshold", run.threshold_str,
-                      "Set the success threshold (accuracy ending in '%' or fitness value)");
+                      "Set the success threshold (fitness, accuracy in %, or r2=VALUE)");
   run_cmd->add_flag("--crn", run.defaults.common_random_numbers,
                     "Match dataset splitting and initial populations");
   add_html_option(*run_cmd, run.html_output,

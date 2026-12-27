@@ -15,6 +15,7 @@
 #include "html_assets.h"
 #include "html_shell.h"
 
+#include <cmath>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,6 +47,9 @@ static void append_json(std::string &out, const side_snapshot::run_entry &e)
   obj.field("id", e.id);
   obj.field("fit", e.fit);
   obj.field("acc", e.acc);
+  // An absent key means unmeasured, JSON null represents a failed prediction.
+  if (!std::isnan(e.r2))
+    obj.field("r2", e.r2);
 }
 
 static void append_json(std::string &out, const side_snapshot &side)
@@ -69,6 +73,7 @@ static void append_json(std::string &out, const dataset_snapshot &ds)
   obj.field("has_threshold", ds.has_threshold);
   obj.field("threshold_fitness", ds.threshold_fitness);
   obj.field("threshold_accuracy", ds.threshold_accuracy);
+  obj.field("threshold_r2", ds.threshold_r2);
   obj.field("remaining_label", ds.remaining_label);
   if (ds.status)
     obj.field("status", task_state_label(ds.status->state));

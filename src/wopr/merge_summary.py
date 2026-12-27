@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from pathlib import Path
 import shutil
@@ -130,10 +130,21 @@ def _optional_float(node: ET.Element, name: str, *,
     )
 
 
+def _optional_r2(node: ET.Element, *, file: Path, scope: str) -> float | None:
+    if node.find("r2") is None:
+        return None
+    value = _require_float(node, "r2", file=file)
+    # Failed predictions score -inf, but thresholds must be finite.
+    if not value <= 1.0 or (scope == "threshold" and not math.isfinite(value)):
+        raise UltraParseError(f"{file}: {scope}/r2 out of range: {value}")
+    return value
+
+
 @dataclass(frozen=True)
 class Threshold:
     fitness: float | None
     accuracy: float | None
+    r2: float | None
 
     @classmethod
     def parse(cls, summary: ET.Element, *, file: Path) -> Threshold | None:
@@ -156,9 +167,10 @@ class Threshold:
             raise UltraParseError(
                 f"{file}: threshold/accuracy out of range: {accuracy} "
                 "(expected 0..1)")
-        if fitness is None and accuracy is None:
+        r2 = _optional_r2(node, file=file, scope="threshold")
+        if fitness is None and accuracy is None and r2 is None:
             return None
-        return cls(fitness, accuracy)
+        return cls(fitness, accuracy, r2)
 
     def append_xml(self, summary: ET.Element) -> None:
         node = ET.SubElement(summary, "threshold")
@@ -166,6 +178,8 @@ class Threshold:
             ET.SubElement(node, "fitness").text = repr(self.fitness)
         if self.accuracy is not None:
             ET.SubElement(node, "accuracy").text = repr(self.accuracy)
+        if self.r2 is not None:
+            ET.SubElement(node, "r2").text = repr(self.r2)
 
 
 @dataclass(frozen=True)
@@ -173,17 +187,19 @@ class RunMeasurement:
     id: int
     fitness: float | None
     accuracy: float | None
+    r2: float | None
 
     def offset(self, amount: int) -> RunMeasurement:
-        return RunMeasurement(self.id + amount, self.fitness, self.accuracy)
+        return replace(self, id=self.id + amount)
 
-    def sort_key(self) -> tuple[bool, float, bool, float, int]:
-        """Returns a key placing missing or non-finite values last."""
+    def sort_key(self) -> tuple[bool, float, bool, float, bool, float, int]:
+        """Ranks by fitness, accuracy, R² and then the earliest run."""
         fit_ok = self.fitness is not None and math.isfinite(self.fitness)
         acc_ok = self.accuracy is not None and math.isfinite(self.accuracy)
         fit = self.fitness if fit_ok else 0.0
         acc = self.accuracy if acc_ok else 0.0
-        return (fit_ok, fit, acc_ok, acc, -self.id)
+        return (fit_ok, fit, acc_ok, acc, self.r2 is not None,
+                self.r2 if self.r2 is not None else 0.0, -self.id)
 
 
 @dataclass(frozen=True)
@@ -219,7 +235,8 @@ class RunMeasurements:
             accuracy = _optional_float(
                 run_node, "accuracy", file=file, scope="run_measurements"
             )
-            items.append(RunMeasurement(run_id, fitness, accuracy))
+            r2 = _optional_r2(run_node, file=file, scope="run_measurements")
+            items.append(RunMeasurement(run_id, fitness, accuracy, r2))
 
         ids = [item.id for item in items]
         if len(set(ids)) != len(ids):
@@ -247,17 +264,24 @@ class RunMeasurements:
                 ET.SubElement(run_node, "fitness").text = repr(run.fitness)
             if run.accuracy is not None:
                 ET.SubElement(run_node, "accuracy").text = repr(run.accuracy)
+            if run.r2 is not None:
+                ET.SubElement(run_node, "r2").text = repr(run.r2)
 
 
 @dataclass(frozen=True)
 class Best:
     fitness: float
-    accuracy: float
+    accuracy: float | None
+    r2: float | None
     run: int
     code: str
 
     def offset(self, amount: int) -> Best:
-        return Best(self.fitness, self.accuracy, self.run + amount, self.code)
+        return replace(self, run=self.run + amount)
+
+    def sort_key(self):
+        return RunMeasurement(self.run, self.fitness, self.accuracy,
+                              self.r2).sort_key()
 
 
 @dataclass(frozen=True)
@@ -328,8 +352,11 @@ class Summary:
             raise UltraParseError(
                 f"{path}: best/fitness must be finite, got {fitness}")
 
-        accuracy = _require_float(summary, "best/accuracy", file=path)
-        if not math.isfinite(accuracy) or not 0.0 <= accuracy <= 1.0:
+        best = _require_node(summary, "best", file=path)
+        r2 = _optional_r2(best, file=path, scope="best")
+        accuracy = (_require_float(summary, "best/accuracy", file=path)
+                    if best.find("accuracy") is not None else None)
+        if accuracy is not None and not 0.0 <= accuracy <= 1.0:
             raise UltraParseError(
                 f"{path}: best/accuracy out of range: {accuracy} "
                 "(expected 0..1)")
@@ -339,7 +366,7 @@ class Summary:
             raise UltraParseError(
                 f"{path}: best/run out of range: {run} (runs={runs})")
 
-        return Best(fitness, accuracy, run,
+        return Best(fitness, accuracy, r2, run,
                     _require_text(summary, "best/code", file=path))
 
     @staticmethod
@@ -385,8 +412,7 @@ class Summary:
                 "Cannot merge summaries with mismatched thresholds: "
                 f"{self.threshold} vs {other.threshold}")
 
-        best = (self.best if self.best.fitness >= other.best.fitness
-                else other.best.offset(self.runs))
+        best = max(self.best, other.best.offset(self.runs), key=Best.sort_key)
         solutions = self.solutions + [
             run + self.runs for run in other.solutions
         ]
@@ -425,7 +451,10 @@ class Summary:
 
         best = ET.SubElement(summary, "best")
         ET.SubElement(best, "fitness").text = repr(self.best.fitness)
-        ET.SubElement(best, "accuracy").text = repr(self.best.accuracy)
+        if self.best.accuracy is not None:
+            ET.SubElement(best, "accuracy").text = repr(self.best.accuracy)
+        if self.best.r2 is not None:
+            ET.SubElement(best, "r2").text = repr(self.best.r2)
         ET.SubElement(best, "run").text = str(self.best.run)
         ET.SubElement(best, "code").text = self.best.code
 

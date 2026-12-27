@@ -128,6 +128,27 @@ TEST_CASE("Failed dataset searches publish their error")
   CHECK_FALSE(status.error.empty());
 }
 
+TEST_CASE("Success thresholds distinguish fitness, accuracy and R2")
+{
+  const auto fit(rs::extract_threshold("-0.5"));
+  const auto acc(rs::extract_threshold("95%"));
+  const auto score(rs::extract_threshold("r2=-0.5"));
+  REQUIRE(fit);
+  REQUIRE(acc);
+  REQUIRE(score);
+  REQUIRE(fit->fitness);
+  REQUIRE(acc->accuracy);
+  REQUIRE(score->r2);
+  CHECK(*fit->fitness == doctest::Approx(-0.5));
+  CHECK(*acc->accuracy == doctest::Approx(0.95));
+  CHECK(*score->r2 == doctest::Approx(-0.5));
+  CHECK_FALSE(score->fitness);
+  CHECK_FALSE(score->accuracy);
+  CHECK(rs::extract_threshold("r2=1").has_value());
+  for (const auto invalid : {"r2=", "r2=1.01", "r2=95%", "r2=nan", "r2=-inf"})
+    CHECK_FALSE(rs::extract_threshold(invalid).has_value());
+}
+
 TEST_CASE("build_path constructs and normalizes paths correctly")
 {
   CHECK(build_path("", "test.txt") == "./test.txt");
@@ -697,6 +718,25 @@ TEST_CASE("Summary HTML export loads XML files and writes report")
   }));
 }
 
+TEST_CASE("Classification rejects an R2 threshold before evolution")
+{
+  const temp_dir_guard temp_dir("wopr_test_classification_threshold");
+  const auto csv_path(temp_dir.path / "classes.csv");
+  std::ofstream(csv_path) << "class,x\na,1\nb,2\na,3\nb,4\na,5\nb,6\n";
+
+  rs::settings settings;
+  settings.threshold.r2 = 0.9;
+  auto collection(
+    rs::setup_collection(csv_path, {}, rs::exec_mode::run, settings));
+  REQUIRE(collection.size() == 1);
+  const auto activity(std::make_shared<rs::dataset_activity>());
+  collection.front().activity = activity;
+  CHECK_FALSE(rs::run::start({
+    .collection = std::move(collection), .threads = 1
+  }));
+  CHECK(activity->status().error.contains("regression dataset"));
+}
+
 TEST_CASE("Headless run exports HTML report after completion")
 {
   const temp_dir_guard temp_dir("wopr_test_html_run");
@@ -707,6 +747,7 @@ TEST_CASE("Headless run exports HTML report after completion")
   rs::settings settings;
   settings.generations = 1;
   settings.runs = 1;
+  settings.threshold.r2 = -0.5;
   auto collection(
     rs::setup_collection(csv_path, {}, rs::exec_mode::run, settings));
   REQUIRE(collection.size() == 1);
@@ -721,6 +762,8 @@ TEST_CASE("Headless run exports HTML report after completion")
 
   const auto written(read_text_file(html_path));
   CHECK(written.contains("\"name\":\"tiny\""));
+  CHECK(written.contains("\"threshold_r2\":-0.5"));
+  CHECK(written.contains("\"r2\":"));
   CHECK(written.contains("\"status\":\"Finished\""));
   CHECK(written.contains("\"current\":{\"runs\":1"));
   CHECK_FALSE(fs::is_regular_file(temp_dir.path / "run_report.echarts.min.js"));
@@ -973,8 +1016,12 @@ TEST_CASE("results_snapshot ranks run_measurements best-first")
     coll.push_back({.name = "Regression", .current = summary});
     const results_snapshot snap(coll);
     REQUIRE(snap.datasets.size() == 1);
+    CHECK(snap.datasets[0].threshold_r2 == doctest::Approx(-0.5));
     const auto &runs(snap.datasets[0].current.run_measurements);
     REQUIRE(runs.size() == 4);
+    CHECK(runs[0].r2 == doctest::Approx(-0.5));
+    CHECK(runs[2].r2 == doctest::Approx(-2.0));
+    CHECK(std::isnan(runs[3].r2));
     CHECK(runs[0].id == 2);
     CHECK(runs[1].id == 3);
     CHECK(runs[2].id == 1);

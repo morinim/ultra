@@ -114,6 +114,20 @@ function findRefCheckbox() {
     "missing per-dataset reference must report no reference in sensitivity: " + noRefText);
 
   // Pure calculation helper works directly without a dashboard or DOM.
+  const regression = {
+    threshold_r2: -0.5, threshold_fitness: -2,
+    current: { runs: 4, run_measurements: [
+      { fit: -2, r2: -0.5 }, { fit: -3, r2: 1 },
+      { fit: -1, r2: -1 }, { fit: -1, r2: null }
+    ] }
+  };
+  const score = computeSensitivity(regression);
+  assert(score.metric === "r2" && score.configured === -0.5 &&
+    score.curves[0].configuredRate === 25 && score.curves[0].rateAt(-1) === 50,
+    "R² uses raw scores and counts failed predictions as unsuccessful");
+  assert(computeSensitivity(regression, { metric: "fit" }).curves[0].configuredRate === 25,
+    "fitness sensitivity must hold R² fixed");
+
   const noThreshold = computeSensitivity({
     threshold_accuracy: null, threshold_fitness: null,
     current: { runs: 1, run_measurements: [{ id: 0, fit: -1, acc: 0.9 }] },

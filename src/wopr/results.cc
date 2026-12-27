@@ -225,7 +225,10 @@ extract_threshold(std::string_view txt)
   ultra::model_measurements<double> threshold;
 
   const bool accuracy(txt.ends_with('%'));
-  if (accuracy)
+  const bool r2(txt.starts_with("r2="));
+  if (r2)
+    txt.remove_prefix(3);
+  else if (accuracy)
     txt.remove_suffix(1);
 
   try
@@ -234,10 +237,16 @@ extract_threshold(std::string_view txt)
     const std::string s(txt);
     const double val(std::stod(s, &consumed));
 
-    if (consumed != s.size())
+    if (consumed != s.size() || !std::isfinite(val))
       return std::unexpected("Invalid threshold.");
 
-    if (accuracy)
+    if (r2)
+    {
+      if (val > 1.0)
+        return std::unexpected("R² threshold must be at most 1.");
+      threshold.r2 = val;
+    }
+    else if (accuracy)
     {
       threshold.accuracy = val / 100.0;
 
@@ -343,10 +352,12 @@ void show_settings(std::string_view name, const settings &ts)
             << "\n  Generations: " << ts.generations
             << "\n  Threshold:";
 
-  if (ts.threshold.accuracy || ts.threshold.fitness)
+  if (!ts.threshold.empty())
   {
     if (ts.threshold.accuracy)
       std::cout << ' ' << *ts.threshold.accuracy * 100.0 << '%';
+    if (ts.threshold.r2)
+      std::cout << " r2=" << *ts.threshold.r2;
     if (ts.threshold.fitness)
       std::cout << ' ' << *ts.threshold.fitness;
   }
@@ -540,7 +551,8 @@ namespace
     out.run_measurements.push_back({
       .id = id,
       .fit = measurements.fitness ? first_or_nan(*measurements.fitness) : qnan,
-      .acc = measurements.accuracy.value_or(qnan)
+      .acc = measurements.accuracy.value_or(qnan),
+      .r2 = measurements.r2.value_or(qnan)
     });
 
   return out;
@@ -602,8 +614,9 @@ results_snapshot::results_snapshot(const rs::collection_t &collection,
     constexpr double qnan(std::numeric_limits<double>::quiet_NaN());
     double thr_fit(test.conf.threshold.fitness.value_or(qnan));
     double thr_acc(test.conf.threshold.accuracy.value_or(qnan));
+    double thr_r2(test.conf.threshold.r2.value_or(qnan));
     if (mode == rs::exec_mode::summary
-        && !std::isfinite(thr_fit) && !std::isfinite(thr_acc))
+        && test.conf.threshold.empty())
     {
       const auto &sum_thr(!test.current.threshold.empty()
                            ? test.current.threshold
@@ -612,6 +625,8 @@ results_snapshot::results_snapshot(const rs::collection_t &collection,
         thr_fit = first_or_nan(*sum_thr.fitness);
       if (sum_thr.accuracy)
         thr_acc = *sum_thr.accuracy;
+      if (sum_thr.r2)
+        thr_r2 = *sum_thr.r2;
     }
 
     dataset_snapshot ds{
@@ -620,6 +635,7 @@ results_snapshot::results_snapshot(const rs::collection_t &collection,
       .has_threshold = has_threshold,
       .threshold_fitness = thr_fit,
       .threshold_accuracy = thr_acc,
+      .threshold_r2 = thr_r2,
       .status = test.activity ? std::optional(test.activity->status())
                               : std::nullopt,
       .current = make_side_snapshot(test.current),
