@@ -258,6 +258,12 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
 
   const metricNames = { fit: "Fitness", acc: "Accuracy (%)", r2: "R²" };
 
+  function fmtScore(key, value) {
+    if (key !== "r2" || value < 0.99 || value >= 1) return fmtNum(value);
+    if (1 - value < 1e-6) return `1−${(1 - value).toExponential(2)}`;
+    return fmtNum(value, 6);
+  }
+
   function valueOfRun(run, key) {
     if (!Number.isFinite(run[key])) return null;
     return key === "acc" ? run.acc * 100 : run[key];
@@ -266,7 +272,7 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
   function scoreLabel(run) {
     if (!run) return "";
     if (Number.isFinite(run.acc)) return `${(run.acc * 100).toFixed(2)}%`;
-    if (Number.isFinite(run.r2)) return `R² ${fmtNum(run.r2)}`;
+    if (Number.isFinite(run.r2)) return `R² ${fmtScore("r2", run.r2)}`;
     return run.r2 === null ? "R² −∞" : "";
   }
 
@@ -290,7 +296,8 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
       const lo = values[Math.floor(i)];
       return lo + (values[Math.ceil(i)] - lo) * (i % 1);
     };
-    return { key, mean, sd, best: values[n - 1], failed: side.runs - n,
+    return { key, mean, sd, min: values[0], best: values[n - 1], failed: side.runs - n,
+      negative: values.filter((v) => v < 0).length,
       median: quantile(0.5), q1: quantile(0.25), q3: quantile(0.75) };
   }
 
@@ -612,7 +619,7 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
     }
 
     const fixed = sens.otherConfigured !== null
-      ? ` ${names[sens.other]} remains ≥ ${fmtNum(sens.otherConfigured)}${sens.other === "acc" ? "%" : ""}.`
+      ? ` ${names[sens.other]} remains ≥ ${fmtScore(sens.other, sens.otherConfigured)}${sens.other === "acc" ? "%" : ""}.`
       : "";
     body.appendChild(h("p", { className: "note" },
       `Completed runs only. Stricter thresholds are to the right.${fixed} Viewing this curve does not change the configured threshold.`));
@@ -634,7 +641,7 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
         formatter(params) {
           const threshold = params[0].value[0];
           const unit = sens.metric === "acc" ? "% accuracy" : sens.metric === "r2" ? " R²" : " fitness";
-          return [`Threshold: ${fmtNum(threshold)}${unit}`,
+          return [`Threshold: ${fmtScore(sens.metric, threshold)}${unit}`,
             ...sens.curves.map((c) => `${c.name}: ${c.rateAt(threshold).toFixed(1)}% (${c.countAt(threshold)} of ${c.runs} runs)`)
           ].join("<br>");
         }
@@ -652,7 +659,7 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
           markPoint: { symbol: "circle", symbolSize: 9,
             label: { formatter: `${c.configuredRate.toFixed(1)}%`, position: "top" },
             data: [{ coord: [sens.configured, c.configuredRate] }] },
-          markLine: i === 0 ? { symbol: "none", label: { formatter: `Configured: ${fmtNum(sens.configured)}${sens.metric === "acc" ? "%" : ""}` },
+          markLine: i === 0 ? { symbol: "none", label: { formatter: `Configured: ${fmtScore(sens.metric, sens.configured)}${sens.metric === "acc" ? "%" : ""}` },
             data: [{ xAxis: sens.configured }] } : undefined
         };
       })
@@ -720,7 +727,8 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
     }));
   }
 
-  function renderErrorBarSeries(name, xVal, mean, sd, best, color) {
+  function renderErrorBarSeries(name, xVal, stats, color) {
+    const { mean, sd, best, median, q1, q3 } = stats;
     if (mean === null && best === null) return [];
     const out = [];
     if (mean !== null) {
@@ -730,16 +738,16 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
         type: "custom",
         encode: { x: 0, y: [1, 2] },
         renderItem: rangeRenderer({ color, cap: 5 }),
-        data: [[xVal, mean - s, mean + s]],
+        data: [[xVal, q1 ?? mean - s, q3 ?? mean + s]],
         z: 5
       });
       out.push({
-        name: name + " mean",
+        name: name + (median === undefined ? " mean" : " median"),
         type: "scatter",
         symbol: "circle",
         symbolSize: 8,
         itemStyle: { color },
-        data: [[xVal, mean]],
+        data: [[xVal, median ?? mean]],
         z: 6
       });
     }
@@ -757,22 +765,26 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
     return out;
   }
 
+  function invalidPredictionLabel(count) {
+    return `${count} ${count === 1 ? "run" : "runs"} with invalid predictions`;
+  }
+
   function chartCaption(d, key) {
     if (!d.current.runs && !(state.showRef && d.reference.runs)) return d.name;
     let text = d.name + " · " + metricNames[key];
     if (key === "fit" && !state.fitness) text += " (fallback)";
     const failed = scores.get(d.current)?.failed;
     const refFailed = state.showRef && scores.get(d.reference)?.failed;
-    if (failed) text += ` · ${failed} failed prediction${failed === 1 ? "" : "s"}`;
-    if (refFailed) text += ` · ${refFailed} failed in reference`;
+    if (failed) text += ` · ${invalidPredictionLabel(failed)}`;
+    if (refFailed) text += ` · reference: ${invalidPredictionLabel(refFailed)}`;
     return text;
   }
 
   function performanceSummary(side) {
     const score = scores.get(side);
     if (!score) return "N/A";
-    if (score.best === null) return "All predictions failed";
-    return `${metricNames[score.key]} · ${fmtNum(score.mean)} ± ${fmtNum(score.sd)} · best ${fmtNum(score.best)}`;
+    if (score.best === null) return "all runs had invalid predictions";
+    return `${metricNames[score.key]} · ${fmtScore(score.key, score.mean)} ± ${fmtNum(score.sd)} · best ${fmtScore(score.key, score.best)}`;
   }
 
   function summaryTooltip(label, side) {
@@ -780,17 +792,24 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
     const lines = [`${label} (${side.runs} runs) · Fitness best=${fmtNum(side.fit_best)}, mean=${fmtNum(side.fit_mean)} ± ${fmtNum(side.fit_std_dev)}`];
     if (score) {
       lines.push(performanceSummary(side));
-      if (score.best !== null)
-        lines.push(`Median ${fmtNum(score.median)} · Q1–Q3 ${fmtNum(score.q1)} to ${fmtNum(score.q3)}`);
-      if (score.failed) lines.push(`${score.failed} of ${side.runs} runs had failed predictions`);
+      if (score.best !== null) {
+        const fmt = (v) => fmtScore(score.key, v);
+        lines.push(`Median ${fmt(score.median)} · Q1–Q3 ${fmt(score.q1)} to ${fmt(score.q3)}`);
+        lines.push(`Minimum ${fmt(score.min)}` +
+          (score.key === "r2" ? ` · Negative R² scores: ${score.negative}` : ""));
+      }
+      if (score.failed && score.best !== null) lines.push(invalidPredictionLabel(score.failed));
     }
     return lines.join("<br>");
   }
 
   function renderAcrossDatasets(container) {
     container.appendChild(h("div", { className: "note" },
-      "Circles show means, bars span ±1 standard deviation and triangles mark the best score." +
-      (state.fitness ? "" : " Predictive statistics exclude failed predictions.")));
+      (state.fitness ? "Circles show means and bars span ±1 standard deviation." :
+        "Circles show medians and bars span the middle 50% of scores (Q1–Q3). " +
+        "Dashed lines mark configured predictive thresholds. Runs with invalid predictions are excluded. " +
+        "Fitness fallback shows the mean ±1 standard deviation.") +
+      " Triangles mark the best score."));
     const grid = h("div", { className: "subplots" });
     container.appendChild(grid);
     const pending = [];
@@ -814,14 +833,25 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
         : 2 * Math.max(cur.runs, 1);
 
       const current = chartStats(cur, key);
-      const series = renderErrorBarSeries("Current", cur.runs, current.mean, current.sd, current.best, primaryColor());
+      const series = renderErrorBarSeries("Current", cur.runs, current, primaryColor());
       if (state.showRef) {
         const reference = chartStats(ref, key);
-        series.push(...renderErrorBarSeries("Reference", refX, reference.mean, reference.sd, reference.best, "#ff9f43"));
+        series.push(...renderErrorBarSeries("Reference", refX, reference, "#ff9f43"));
       }
       if (!series.length && current.failed) {
-        box.appendChild(h("div", { className: "note" }, "All predictions failed."));
+        box.appendChild(h("div", { className: "note" }, "all runs had invalid predictions."));
         continue;
+      }
+
+      const threshold = valueOfRun({ acc: d.threshold_accuracy, r2: d.threshold_r2 }, key);
+      if (threshold !== null) {
+        series.push({
+          name: "Success threshold",
+          type: "line",
+          showSymbol: false,
+          lineStyle: { type: "dashed", color: "#a6adb7" },
+          data: [[minX, threshold], [maxX, threshold]]
+        });
       }
 
       pending.push([box, {
@@ -831,10 +861,11 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
           formatter() {
             const lines = [escapeHtml(d.name), summaryTooltip("Current", cur)];
             if (state.showRef) lines.push(summaryTooltip("Reference", ref));
+            if (threshold !== null) lines.push(`Threshold ≥ ${fmtScore(key, threshold)}${key === "acc" ? "%" : ""}`);
             return lines.join("<br>");
           }
         },
-        grid: baseGrid({ left: 48, right: 16, top: 18, bottom: 28 }),
+        grid: baseGrid({ left: state.fitness ? 48 : 16, right: 16, top: 18, bottom: 28 }),
         xAxis: splitAxis({ min: minX, max: maxX }),
         yAxis: splitAxis({ scale: true }),
         series
@@ -904,19 +935,6 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
           type: "bar",
           xAxisIndex: 0,
           itemStyle: { color: barColor() },
-          label: {
-            show: true,
-            position: "inside",
-            rotate: 90,
-            color: "#e6edf3",
-            textBorderColor: "#0f141a",
-            textBorderWidth: 2,
-            fontSize: 9,
-            formatter(p) {
-              const e = cur[p.dataIndex];
-              return e ? scoreLabel(e) : "";
-            }
-          },
           data: cur.map((e) => valueOfRun(e, key))
         }
       ];
@@ -947,7 +965,7 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
             return lines.join("<br>");
           }
         },
-        grid: baseGrid({ left: 46, right: 12, top: 26, bottom: 26 }),
+        grid: baseGrid({ left: 12, right: 12, top: 26, bottom: 26 }),
         xAxis: [
           { type: "category", data: ranks, axisLabel: { color: "#cfd8e3" } },
           { type: "category", position: "top", data: topIds, axisLabel: { color: "#8b98a7", fontSize: 10 }, axisTick: { show: false } }

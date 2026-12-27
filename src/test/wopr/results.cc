@@ -499,6 +499,17 @@ TEST_CASE("JavaScript tooltip renderers reflect comparisons, timings and missing
   current.best_fit = {-4.0};
   write_case("failed_predictions", regression, rs::exec_mode::run);
 
+  regression.front().conf.threshold.r2 = 0.9999;
+  current.runs = 5;
+  current.run_measurements = {
+    {0, {{-1.0}, {}, 0.9999999}},
+    {1, {{-2.0}, {}, 0.99995}},
+    {2, {{-3.0}, {}, 0.99971}},
+    {3, {{-4.0}, {}, 0.99864}},
+    {4, {{-5.0}, {}, -8.48e78}}
+  };
+  write_case("r2_outlier", regression, rs::exec_mode::run);
+
   tinyxml2::XMLDocument reg_doc, cls_doc;
   REQUIRE(reg_doc.Parse(
     "<ultra><summary><runs>2</runs><best><run>1</run><r2>-0.25</r2>"

@@ -262,12 +262,14 @@ for (const name of ["tpr_done20", "tpr_done21"]) {
   const elite = charts[3].getOption();
   assert(summary.series[2].data[0][1] === 1 &&
     Math.abs(summary.series[1].data[0][1] + 0.5) < 1e-10,
-    "R² mean and best must exclude failed predictions");
+    "R² median and best must exclude failed predictions");
   assert(summary.tooltip[0].formatter().includes("Median -0.5") &&
-    collectText(dash).includes("1 failed prediction"), "missing R² distribution details");
+    summary.tooltip[0].formatter().includes("1 run with invalid predictions") &&
+    collectText(dash).includes("1 run with invalid predictions"), "missing R² distribution details");
   assert(elite.series[0].data.join() === "1,-0.5,-2" && elite.xAxis[1].data[0] === "1",
     "elite runs must rank by R² and retain their original IDs");
   const tip = elite.tooltip[0].formatter([{ dataIndex: 0 }]);
+  assert(!elite.series[0].label?.show, "elite bars should omit R² labels");
   assert(tip.includes("Fitness -2") && tip.includes("R² 1"), tip);
   assert(collectText(detailsBody).includes("R² -0.5"),
     "the program selected by fitness must show its own R²");
@@ -310,11 +312,41 @@ for (const name of ["tpr_done20", "tpr_done21"]) {
     "invalid accuracy must trigger fitness fallback and fitness ranking");
 
   runHtml("failed_predictions");
-  assert(collectText(dash).includes("All predictions failed.") &&
+  assert(collectText(dash).includes("all runs had invalid predictions.") &&
     collectText(dash).includes("No elite runs recorded."),
     "failed predictions must not produce a zero score or an elite bar");
 
+  runHtml("r2_outlier");
+  const robust = charts[2].getOption();
+  const performanceGrid = robust.grid[0];
+  assert(performanceGrid.containLabel && performanceGrid.left === performanceGrid.right,
+    "predictive charts should reserve equal margins outside the axis labels");
+  assert(robust.series[0].data[0].join() === "5,0.99864,0.99995" &&
+    robust.series[1].data[0][1] === 0.99971 && robust.series[2].data[0][1] === 0.9999999,
+    "extreme R² must not distort quartiles, median or best");
+  assert(robust.series[3].lineStyle.type === "dashed" &&
+    robust.series[3].data.every((point) => point[1] === 0.9999),
+    "R² threshold must be drawn at its unrounded value");
+  const outlierTip = robust.tooltip[0].formatter();
+  assert(outlierTip.includes("Minimum -8.48e+78") && outlierTip.includes("Negative R² scores: 1") &&
+    outlierTip.includes("Median 0.99971") && outlierTip.includes("best 1−1.00e-7") &&
+    outlierTip.includes("Threshold ≥ 0.9999"), outlierTip);
+
+  const success = charts[1];
+  charts.length = 0;
+  success.trigger("click", { componentType: "series", dataIndex: 0 });
+  const sensitivity = charts[4].getOption();
+  assert(sensitivity.series[0].markLine.label.formatter === "Configured: 0.9999",
+    "configured R² threshold must retain its precision");
+  for (const threshold of [0.9999, 0.99995, 1])
+    assert(sensitivity.tooltip[0].formatter([{ value: [threshold] }]).includes(`Threshold: ${threshold} R²`),
+      "sensitivity tooltips must distinguish near-perfect R² thresholds");
+
   runHtml("sensitivity");
+  const accuracy = charts[2].getOption().series;
+  assert(accuracy[0].data[0].join() === "4,94.5,97.5" &&
+    accuracy[3].data[0].slice(1).join() === "95.5,98.5" &&
+    accuracy[6].data[0][1] === 95, "accuracy quartiles and threshold must use percentages");
   assert(charts[3].getOption().series[0].data.join() === "99,97,95,93" &&
     charts[2].getOption().series[1].data[0][1] === 96,
     "classification charts must use percentage accuracy");
@@ -352,11 +384,16 @@ for (const name of ["tpr_done20", "tpr_done21"]) {
 
   const eliteChart = charts[charts.length - 1];
   const eliteOpt = eliteChart.getOption();
+  const grid = eliteOpt.grid[0];
+  assert(grid.containLabel && grid.left === grid.right,
+    "elite charts should reserve equal margins outside the axis labels");
   assert(eliteOpt.series[0].data.length === 10, "expected Current elite capped at 10");
   assert(eliteOpt.series[1].data.length === 10, "expected Reference elite capped at 10");
   assert(eliteOpt.xAxis[0].data.length === 10, "expected 10 elite rank labels");
-  assert(eliteOpt.series[0].label.position === "inside" && eliteOpt.series[0].label.rotate === 90,
-    "expected rotated inside accuracy label on elite bars");
+  assert(eliteOpt.series.every((s) => !s.label?.show),
+    "current and reference elite bars should omit accuracy labels");
+  assert(eliteOpt.tooltip[0].formatter([{ dataIndex: 0 }]).includes("%"),
+    "elite tooltips should retain accuracy");
   const gap = eliteOpt.yAxis[0].boundaryGap;
   assert(Array.isArray(gap) && gap[0] === "10%" && gap[1] === "10%",
     "expected 10% yAxis boundaryGap on elite chart");

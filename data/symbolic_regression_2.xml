@@ -3,6 +3,6 @@
   <search>
     <generations>150</generations>
     <runs>150</runs>
-    <threshold>-0.1</threshold>
+    <threshold>r2=0.9999</threshold>
   </search>
 </ultra>
