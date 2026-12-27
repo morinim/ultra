@@ -62,6 +62,9 @@ struct summary_data
   ultra::fitnd fit_std_dev {};
 
   ultra::fitnd best_fit {-std::numeric_limits<double>::infinity()};
+  std::optional<unsigned> best_run {};
+  std::optional<double> best_accuracy {};
+  std::optional<double> best_r2 {};
   std::string best_prg {};
 
   ultra::model_measurements<ultra::fitnd> threshold {};
@@ -174,6 +177,9 @@ struct side_snapshot
   double time_per_run {std::numeric_limits<double>::quiet_NaN()};
 
   double fit_best {std::numeric_limits<double>::quiet_NaN()};
+  std::optional<unsigned> best_run {};
+  std::optional<double> best_accuracy {};
+  std::optional<double> best_r2 {};
   double fit_mean {std::numeric_limits<double>::quiet_NaN()};
   double fit_std_dev {std::numeric_limits<double>::quiet_NaN()};
 

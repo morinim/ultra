@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <charconv>
 #include <cmath>
 #include <expected>
 #include <format>
@@ -92,13 +93,51 @@ bool read_xml_stream(const tinyxml2::XMLElement *e, T &out)
   return false;
 }
 
+[[nodiscard]] std::optional<unsigned>
+read_best_run(const tinyxml2::XMLElement *best)
+{
+  const auto *e(best->FirstChildElement("run"));
+  if (!e || !e->GetText())
+    return std::nullopt;
+
+  const auto text(trim(e->GetText()));
+  const auto *end(text.data() + text.size());
+  unsigned id;
+  const auto [ptr, ec] = std::from_chars(text.data(), end, id);
+  if (ec == std::errc{} && ptr == end)
+    return id;
+  return std::nullopt;
+}
+
+[[nodiscard]] std::optional<double>
+read_score(const tinyxml2::XMLElement *e)
+{
+  if (!e || !e->GetText())
+    return std::nullopt;
+
+  // Stream extraction does not portably recognise the failed prediction sentinel.
+  const std::string text(trim(e->GetText()));
+  if (iequals(text, "-inf") || iequals(text, "-infinity"))
+    return -std::numeric_limits<double>::infinity();
+
+  std::istringstream input(text);
+  double value;
+  if (input >> value && input.eof() && std::isfinite(value))
+    return value;
+  return std::nullopt;
+}
+
+[[nodiscard]] std::optional<double>
+read_accuracy(const tinyxml2::XMLElement *parent)
+{
+  const auto acc(read_score(parent->FirstChildElement("accuracy")));
+  return acc && in_0_1(*acc) ? acc : std::nullopt;
+}
+
 [[nodiscard]] std::optional<double> read_r2(const tinyxml2::XMLElement *parent)
 {
-  const auto *e(parent->FirstChildElement("r2"));
-  double r;
-  if (e && e->QueryDoubleText(&r) == tinyxml2::XML_SUCCESS && r <= 1.0)
-    return r;
-  return std::nullopt;
+  const auto r(read_score(parent->FirstChildElement("r2")));
+  return r && *r <= 1.0 ? r : std::nullopt;
 }
 
 void parse_run_measurements(const tinyxml2::XMLElement *parent,
@@ -124,9 +163,7 @@ void parse_run_measurements(const tinyxml2::XMLElement *parent,
         read_xml_stream(run_el->FirstChildElement("fitness"), f))
       mm.fitness = std::move(f);
 
-    if (const auto *e = run_el->FirstChildElement("accuracy"))
-      mm.accuracy = e->DoubleText(0.0);
-
+    mm.accuracy = read_accuracy(run_el);
     mm.r2 = read_r2(run_el);
 
     out.emplace_back(id, std::move(mm));
@@ -192,6 +229,12 @@ summary_data::summary_data(const tinyxml2::XMLDocument &doc)
 
   const auto h_best(h_summary.FirstChildElement("best"));
   read_xml_stream(h_best.FirstChildElement("fitness").ToElement(), best_fit);
+  if (const auto *best = h_best.ToElement())
+  {
+    best_run = read_best_run(best);
+    best_accuracy = read_accuracy(best);
+    best_r2 = read_r2(best);
+  }
   if (const auto *e = h_best.FirstChildElement("code").ToElement())
     if (const char *txt = e->GetText())
       best_prg = txt;
@@ -202,10 +245,9 @@ summary_data::summary_data(const tinyxml2::XMLDocument &doc)
     if (ultra::fitnd f;
         read_xml_stream(h_thr.FirstChildElement("fitness").ToElement(), f))
       threshold.fitness = std::move(f);
-    if (double acc;
-        read_xml_stream(h_thr.FirstChildElement("accuracy").ToElement(), acc))
-      threshold.accuracy = acc;
-    threshold.r2 = read_r2(thr_el);
+    threshold.accuracy = read_accuracy(thr_el);
+    if (const auto r = read_r2(thr_el); r && std::isfinite(*r))
+      threshold.r2 = r;
   }
 
   if (const auto *rm_el =
@@ -531,6 +573,9 @@ namespace
   }
 
   out.fit_best = first_or_nan(summary.best_fit);
+  out.best_run = summary.best_run;
+  out.best_accuracy = summary.best_accuracy;
+  out.best_r2 = summary.best_r2;
   out.fit_mean = first_or_nan(summary.fit_mean);
   out.fit_std_dev = first_or_nan(summary.fit_std_dev);
   out.best_prg = summary.best_prg;
@@ -540,7 +585,7 @@ namespace
   {
     if (!is_finite_fitness(m.fitness))
       m.fitness.reset();
-    if (m.accuracy && !std::isfinite(*m.accuracy))
+    if (m.accuracy && !in_0_1(*m.accuracy))
       m.accuracy.reset();
     if (m.r2 && !(*m.r2 <= 1.0))
       m.r2.reset();

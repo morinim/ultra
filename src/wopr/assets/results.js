@@ -140,15 +140,26 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
   } = createDashboard({
     storagePrefix: "wopr-results:",
     initState: (d, s) => ({
+      fitness: s.fitness === true,
       showRef: s.showRef !== undefined ? s.showRef : d.references_available,
       sensitivityDataset: s.sensitivityDataset ?? null,
       sensitivityMetric: s.sensitivityMetric || "acc"
     }),
     serializeState: (s) => ({
+      fitness: s.fitness,
       showRef: s.showRef, sensitivityDataset: s.sensitivityDataset,
       sensitivityMetric: s.sensitivityMetric
     }),
     appendControls: (controls) => {
+      const metric = h("select", { "aria-label": "Chart metric" });
+      metric.appendChild(h("option", { value: "performance" }, "Predictive performance"));
+      metric.appendChild(h("option", { value: "fitness" }, "Fitness"));
+      metric.value = state.fitness ? "fitness" : "performance";
+      metric.addEventListener("change", () => {
+        state.fitness = metric.value === "fitness";
+        renderAll();
+      });
+      controls.appendChild(metric);
       if (!data.references_available) return;
       controls.appendChild(makeCheckbox("reference values", state.showRef, (checked) => {
         state.showRef = checked;
@@ -217,7 +228,8 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
         label: d.show_success_rate ? "success rate" : "time per run",
         render: d.show_success_rate ? renderSuccessRate : renderTimePerRun
       },
-      { key: "fad", title: "FITNESS ACROSS DATASETS", label: "fitness across datasets", render: renderFitnessAcrossDatasets },
+      { key: "fad", label: "across datasets", render: renderAcrossDatasets,
+        get title() { return state.fitness ? "FITNESS ACROSS DATASETS" : "PREDICTIVE PERFORMANCE"; } },
       { key: "elite", title: "ELITE RUNS", label: "elite", render: renderElite },
       { key: "details", label: "best programs", standalone: true }
     ],
@@ -244,14 +256,70 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
     return Number(v.toFixed(digits)).toString();
   }
 
+  const metricNames = { fit: "Fitness", acc: "Accuracy (%)", r2: "R²" };
+
+  function valueOfRun(run, key) {
+    if (!Number.isFinite(run[key])) return null;
+    return key === "acc" ? run.acc * 100 : run[key];
+  }
+
+  function scoreLabel(run) {
+    if (!run) return "";
+    if (Number.isFinite(run.acc)) return `${(run.acc * 100).toFixed(2)}%`;
+    if (Number.isFinite(run.r2)) return `R² ${fmtNum(run.r2)}`;
+    return run.r2 === null ? "R² −∞" : "";
+  }
+
+  function performance(side) {
+    const runs = side.run_measurements;
+    if (!side.runs || runs.length !== side.runs) return null;
+    const key = runs.every((r) => Number.isFinite(r.acc)) ? "acc" : "r2";
+    if (key === "r2" && !runs.every((r) => Number.isFinite(r.r2) || r.r2 === null)) return null;
+
+    // Keep failed predictions out of descriptive statistics, but count them.
+    const values = runs.map((r) => valueOfRun(r, key)).filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    const n = values.length;
+    if (!n) return { key, mean: null, sd: null, best: null, failed: side.runs };
+    const mean = values.reduce((m, v, i) => m + (v - m) / (i + 1), 0);
+    // Avoid squaring potentially large negative R² values directly.
+    const scale = Math.sqrt(n);
+    const sd = values.reduce((s, v) => Math.hypot(s, (v - mean) / scale), 0);
+    const quantile = (p) => {
+      const i = (n - 1) * p;
+      const lo = values[Math.floor(i)];
+      return lo + (values[Math.ceil(i)] - lo) * (i % 1);
+    };
+    return { key, mean, sd, best: values[n - 1], failed: side.runs - n,
+      median: quantile(0.5), q1: quantile(0.25), q3: quantile(0.75) };
+  }
+
+  const scores = new Map();
+  for (const d of dsList) {
+    scores.set(d.current, performance(d.current));
+    scores.set(d.reference, performance(d.reference));
+  }
+
+  function chartMetric(d) {
+    if (state.fitness) return "fit";
+    const sides = state.showRef ? [d.current, d.reference] : [d.current];
+    const keys = sides.filter((s) => s.runs).map((s) => scores.get(s)?.key);
+    return keys[0] && keys.every((k) => k === keys[0]) ? keys[0] : "fit";
+  }
+
+  function chartStats(side, key) {
+    if (key === "fit") return { mean: side.fit_mean, sd: side.fit_std_dev, best: side.fit_best };
+    return scores.get(side) || { mean: null, sd: null, best: null };
+  }
+
   function regressionLevel(d) {
-    const cur = d.current;
-    const ref = d.reference;
-    if (!state.showRef || cur.fit_best === null || ref.fit_best === null ||
-        cur.fit_best >= ref.fit_best) {
-      return "";
-    }
-    return cur.fit_mean !== null && ref.fit_mean !== null && cur.fit_mean < ref.fit_mean
+    const key = chartMetric(d);
+    const cur = chartStats(d.current, key);
+    const ref = chartStats(d.reference, key);
+    if (!state.showRef || ref.best === null) return "";
+    if (cur.failed === d.current.runs && cur.failed) return "warn-strong";
+    if (cur.best === null || cur.best >= ref.best) return "";
+    return cur.mean !== null && ref.mean !== null && cur.mean < ref.mean
       ? "warn-strong" : "warn-mild";
   }
 
@@ -689,7 +757,40 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
     return out;
   }
 
-  function renderFitnessAcrossDatasets(container) {
+  function chartCaption(d, key) {
+    if (!d.current.runs && !(state.showRef && d.reference.runs)) return d.name;
+    let text = d.name + " · " + metricNames[key];
+    if (key === "fit" && !state.fitness) text += " (fallback)";
+    const failed = scores.get(d.current)?.failed;
+    const refFailed = state.showRef && scores.get(d.reference)?.failed;
+    if (failed) text += ` · ${failed} failed prediction${failed === 1 ? "" : "s"}`;
+    if (refFailed) text += ` · ${refFailed} failed in reference`;
+    return text;
+  }
+
+  function performanceSummary(side) {
+    const score = scores.get(side);
+    if (!score) return "N/A";
+    if (score.best === null) return "All predictions failed";
+    return `${metricNames[score.key]} · ${fmtNum(score.mean)} ± ${fmtNum(score.sd)} · best ${fmtNum(score.best)}`;
+  }
+
+  function summaryTooltip(label, side) {
+    const score = scores.get(side);
+    const lines = [`${label} (${side.runs} runs) · Fitness best=${fmtNum(side.fit_best)}, mean=${fmtNum(side.fit_mean)} ± ${fmtNum(side.fit_std_dev)}`];
+    if (score) {
+      lines.push(performanceSummary(side));
+      if (score.best !== null)
+        lines.push(`Median ${fmtNum(score.median)} · Q1–Q3 ${fmtNum(score.q1)} to ${fmtNum(score.q3)}`);
+      if (score.failed) lines.push(`${score.failed} of ${side.runs} runs had failed predictions`);
+    }
+    return lines.join("<br>");
+  }
+
+  function renderAcrossDatasets(container) {
+    container.appendChild(h("div", { className: "note" },
+      "Circles show means, bars span ±1 standard deviation and triangles mark the best score." +
+      (state.fitness ? "" : " Predictive statistics exclude failed predictions.")));
     const grid = h("div", { className: "subplots" });
     container.appendChild(grid);
     const pending = [];
@@ -699,7 +800,8 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
       const ref = d.reference;
       const level = regressionLevel(d);
       const card = h("div", { className: "subplot" + (level ? " " + level : "") });
-      card.appendChild(h("div", { className: "subplot-title" }, d.name));
+      const key = chartMetric(d);
+      card.appendChild(h("div", { className: "subplot-title" }, chartCaption(d, key)));
       const box = h("div", { className: "subplot-chart" });
       card.appendChild(box);
       grid.appendChild(card);
@@ -711,9 +813,15 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
         ? 1.05 * Math.max(cur.runs, refX)
         : 2 * Math.max(cur.runs, 1);
 
-      const series = renderErrorBarSeries("Current", cur.runs, cur.fit_mean, cur.fit_std_dev, cur.fit_best, primaryColor());
+      const current = chartStats(cur, key);
+      const series = renderErrorBarSeries("Current", cur.runs, current.mean, current.sd, current.best, primaryColor());
       if (state.showRef) {
-        series.push(...renderErrorBarSeries("Reference", refX, ref.fit_mean, ref.fit_std_dev, ref.fit_best, "#ff9f43"));
+        const reference = chartStats(ref, key);
+        series.push(...renderErrorBarSeries("Reference", refX, reference.mean, reference.sd, reference.best, "#ff9f43"));
+      }
+      if (!series.length && current.failed) {
+        box.appendChild(h("div", { className: "note" }, "All predictions failed."));
+        continue;
       }
 
       pending.push([box, {
@@ -721,13 +829,8 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
         tooltip: {
           trigger: "item",
           formatter() {
-            const lines = [
-              escapeHtml(d.name),
-              `Current (${cur.runs} runs): best=${fmtNum(cur.fit_best)}, mean=${fmtNum(cur.fit_mean)} ± ${fmtNum(cur.fit_std_dev)}`
-            ];
-            if (state.showRef) {
-              lines.push(`Reference (${ref.runs} runs): best=${fmtNum(ref.fit_best)}, mean=${fmtNum(ref.fit_mean)} ± ${fmtNum(ref.fit_std_dev)}`);
-            }
+            const lines = [escapeHtml(d.name), summaryTooltip("Current", cur)];
+            if (state.showRef) lines.push(summaryTooltip("Reference", ref));
             return lines.join("<br>");
           }
         },
@@ -741,19 +844,26 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
     for (const [box, opt] of pending) initChart(box).setOption(opt);
   }
 
+  function eliteRuns(side, key) {
+    if (key === "fit") return side.run_measurements.slice(0, 10);
+    return side.run_measurements.filter((r) => Number.isFinite(r[key]))
+      .sort((a, b) => b[key] - a[key]).slice(0, 10);
+  }
+
   function renderElite(container) {
     const grid = h("div", { className: "subplots" });
     container.appendChild(grid);
     const pending = [];
 
     for (const d of dsList) {
-      const cur = (d.current.run_measurements || []).slice(0, 10);
-      const ref = (d.reference.run_measurements || []).slice(0, 10);
+      const key = chartMetric(d);
+      const cur = eliteRuns(d.current, key);
+      const ref = state.showRef ? eliteRuns(d.reference, key) : [];
       const rankCount = Math.max(cur.length, ref.length);
 
       const card = h("div", { className: "subplot" });
       const titleRow = h("div", { className: "subplot-title" });
-      titleRow.appendChild(h("span", {}, d.name));
+      titleRow.appendChild(h("span", {}, chartCaption(d, key)));
       if (d.status) {
         const badge = h("span", { className: "badge badge-" + d.status }, `[${d.status}]`);
         if (d.error) badge.title = d.error;
@@ -772,7 +882,7 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
 
       if (!cur.length && !ref.length) {
         box.appendChild(h("div", { className: "note" },
-          d.status === "Failed" ? "No elite runs recorded." : "Awaiting elite runs."));
+          d.status === "Failed" || d.current.runs ? "No elite runs recorded." : "Awaiting elite runs."));
         continue;
       }
 
@@ -783,14 +893,9 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
         topIds.push(k < cur.length ? String(cur[k].id) : "");
       }
 
-      const formatMetric = (entry) => {
-        if (Number.isFinite(entry.acc)) return `${(entry.acc * 100).toFixed(2)}%`;
-        if (Number.isFinite(entry.r2)) return `R² ${fmtNum(entry.r2)}`;
-        return entry.r2 === null ? "R² −∞" : "";
-      };
       const formatEliteLine = (label, entry) => {
-        const score = formatMetric(entry);
-        return `${label} (Run ${entry.id}): ${fmtNum(entry.fit)}${score ? ` (${score})` : ""}`;
+        const score = scoreLabel(entry);
+        return `${label} (Run ${entry.id}): Fitness ${fmtNum(entry.fit)}${score ? ` · ${score}` : ""}`;
       };
 
       const series = [
@@ -809,10 +914,10 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
             fontSize: 9,
             formatter(p) {
               const e = cur[p.dataIndex];
-              return e ? formatMetric(e) : "";
+              return e ? scoreLabel(e) : "";
             }
           },
-          data: cur.map((e) => e.fit)
+          data: cur.map((e) => valueOfRun(e, key))
         }
       ];
       if (state.showRef) {
@@ -821,7 +926,7 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
           type: "bar",
           xAxisIndex: 0,
           itemStyle: { color: "#ff9f43", opacity: 0.7 },
-          data: ref.map((e) => e.fit)
+          data: ref.map((e) => valueOfRun(e, key))
         });
       }
 
@@ -833,10 +938,10 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
           formatter(params) {
             const k = params[0].dataIndex;
             const lines = [`${escapeHtml(d.name)} - Rank ${k + 1}`];
-            if (k < cur.length && cur[k].fit !== null) {
+            if (k < cur.length) {
               lines.push(formatEliteLine("Current", cur[k]));
             }
-            if (state.showRef && k < ref.length && ref[k].fit !== null) {
+            if (k < ref.length) {
               lines.push(formatEliteLine("Reference", ref[k]));
             }
             return lines.join("<br>");
@@ -873,7 +978,8 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
       data.show_success_rate ? "Success rate" : "Time / run",
       "Fitness (mean ± sd)",
       "Best fitness",
-      "Best program"
+      "Performance (mean ± sd and best)",
+      "Best program by fitness"
     ];
     for (const label of headers) hr.appendChild(h("th", {}, label));
     thead.appendChild(hr);
@@ -903,16 +1009,23 @@ function computeSensitivity(d, { metric: requestedMetric = "acc", showRef = true
       tr.appendChild(h("td", { className: "num" }, cur.fit_mean !== null
         ? `${fmtNum(cur.fit_mean)} ± ${fmtNum(cur.fit_std_dev)}` : "N/A"));
       tr.appendChild(h("td", { className: "num" }, fmtNum(cur.fit_best)));
+      tr.appendChild(h("td", { className: "num" }, performanceSummary(cur)));
 
       const prgTd = h("td");
+      const appendProgram = (side) => {
+        const run = side.run_measurements.find((r) => r.id === side.best_run);
+        const score = scoreLabel(run) || scoreLabel({ acc: side.best_accuracy, r2: side.best_r2 });
+        if (score) prgTd.appendChild(h("div", { className: "note" }, score));
+        prgTd.appendChild(makeCodeBlock(side.best_prg));
+      };
       if (cur.best_prg) {
-        prgTd.appendChild(makeCodeBlock(cur.best_prg));
+        appendProgram(cur);
       } else {
         prgTd.appendChild(h("span", { className: "note" }, "N/A"));
       }
       if (state.showRef && ref.best_prg) {
         prgTd.appendChild(h("div", { className: "note", style: "margin-top:6px;" }, "Reference:"));
-        prgTd.appendChild(makeCodeBlock(ref.best_prg));
+        appendProgram(ref);
       }
       tr.appendChild(prgTd);
       tbody.appendChild(tr);

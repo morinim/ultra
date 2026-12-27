@@ -59,6 +59,12 @@ static void append_json(std::string &out, const side_snapshot &side)
   obj.field("success_rate", side.success_rate);
   obj.field("time_per_run", side.time_per_run);
   obj.field("fit_best", side.fit_best);
+  if (side.best_run)
+    obj.field("best_run", *side.best_run);
+  if (side.best_accuracy)
+    obj.field("best_accuracy", *side.best_accuracy);
+  if (side.best_r2)
+    obj.field("best_r2", *side.best_r2);
   obj.field("fit_mean", side.fit_mean);
   obj.field("fit_std_dev", side.fit_std_dev);
   obj.field("run_measurements", side.run_measurements);

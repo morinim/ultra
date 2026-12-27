@@ -255,6 +255,71 @@ for (const name of ["tpr_done20", "tpr_done21"]) {
   assert(done.includes("Estimated time remaining: Complete"), done);
 }
 
+// Predictive charts rank independently of the program selected by fitness.
+{
+  runHtml("regression");
+  const summary = charts[2].getOption();
+  const elite = charts[3].getOption();
+  assert(summary.series[2].data[0][1] === 1 &&
+    Math.abs(summary.series[1].data[0][1] + 0.5) < 1e-10,
+    "R² mean and best must exclude failed predictions");
+  assert(summary.tooltip[0].formatter().includes("Median -0.5") &&
+    collectText(dash).includes("1 failed prediction"), "missing R² distribution details");
+  assert(elite.series[0].data.join() === "1,-0.5,-2" && elite.xAxis[1].data[0] === "1",
+    "elite runs must rank by R² and retain their original IDs");
+  const tip = elite.tooltip[0].formatter([{ dataIndex: 0 }]);
+  assert(tip.includes("Fitness -2") && tip.includes("R² 1"), tip);
+  assert(collectText(detailsBody).includes("R² -0.5"),
+    "the program selected by fitness must show its own R²");
+
+  const selector = Array.from(ctrls.children).find((c) => c.tagName === "SELECT");
+  selector.value = "fitness";
+  charts.length = 0;
+  selector.dispatch("change");
+  assert(charts[3].getOption().series[0].data.join() === "-1,-2,-3,-4",
+    "fitness mode must restore the original ordering");
+  runHtml("regression", true);
+  assert(charts[2].getOption().series[0].data[0][1] === -1,
+    "fitness selection must survive refresh");
+
+  runHtml("legacy_reference");
+  assert(collectText(dash).includes("Fitness (fallback)") &&
+    charts[3].getOption().series[0].data[0] === -1,
+    "comparison with a fitness-only reference must use a common metric");
+  const ref = findRefCheckbox();
+  ref.checked = false;
+  charts.length = 0;
+  ref.dispatch("change");
+  assert(charts[3].getOption().series[0].data[0] === 1,
+    "hidden references must not force a fallback");
+
+  runHtml("best_only");
+  const details = collectText(detailsBody);
+  assert(details.includes("R² -0.25") && details.includes("87.50%"),
+    "best programs must retain XML scores without per-run measurements");
+  assert(collectText(dash).includes("Fitness (fallback)"),
+    "best-program scores must not stand in for per-run statistics");
+
+  runHtml("invalid_best_run");
+  assert(collectText(detailsBody).includes("R² 0.75"),
+    "a malformed best-run ID must preserve the explicit program score");
+
+  runHtml("invalid_accuracy");
+  assert(collectText(dash).includes("Fitness (fallback)") &&
+    charts[3].getOption().series[0].data.join() === "-1,-2",
+    "invalid accuracy must trigger fitness fallback and fitness ranking");
+
+  runHtml("failed_predictions");
+  assert(collectText(dash).includes("All predictions failed.") &&
+    collectText(dash).includes("No elite runs recorded."),
+    "failed predictions must not produce a zero score or an elite bar");
+
+  runHtml("sensitivity");
+  assert(charts[3].getOption().series[0].data.join() === "99,97,95,93" &&
+    charts[2].getOption().series[1].data[0][1] === 96,
+    "classification charts must use percentage accuracy");
+}
+
 // Equal run counts keep the shifted reference fitness points inside the axis.
 {
   runHtml("fitness_single_run");

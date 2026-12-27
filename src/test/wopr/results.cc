@@ -187,6 +187,80 @@ TEST_CASE("make_search_log constructs search log paths from dataset")
   }
 }
 
+TEST_CASE("XML best-run IDs require a complete unsigned integer")
+{
+  const auto parse([](std::string_view id)
+  {
+    tinyxml2::XMLDocument doc;
+    const auto xml("<ultra><summary><best><run>" + std::string(id)
+                   + "</run></best></summary></ultra>");
+    REQUIRE(doc.Parse(xml.c_str()) == tinyxml2::XML_SUCCESS);
+    return summary_data(doc).best_run;
+  });
+
+  CHECK(parse(" 0 ") == 0u);
+  CHECK(parse(" 12\n") == 12u);
+  for (const auto id : {"", " ", "1x", "-1", "1.5", "1 2", "18446744073709551616"})
+    CHECK_FALSE(parse(id));
+}
+
+TEST_CASE("XML accuracy must be a complete number in the unit interval")
+{
+  tinyxml2::XMLDocument doc;
+  REQUIRE(doc.Parse(
+    "<ultra><summary><runs>8</runs><run_measurements>"
+    "<run><accuracy>0</accuracy></run>"
+    "<run><accuracy> 1 </accuracy></run>"
+    "<run><accuracy>-0.1</accuracy></run>"
+    "<run><accuracy>1.5</accuracy></run>"
+    "<run><accuracy>invalid</accuracy></run>"
+    "<run><accuracy>0.5x</accuracy></run>"
+    "<run><accuracy/></run>"
+    "<run><accuracy>nan</accuracy></run>"
+    "</run_measurements></summary></ultra>") == tinyxml2::XML_SUCCESS);
+  const summary_data summary(doc);
+  const auto &runs(summary.run_measurements);
+  REQUIRE(runs.size() == 8);
+  REQUIRE(runs[0].second.accuracy);
+  REQUIRE(runs[1].second.accuracy);
+  CHECK(*runs[0].second.accuracy == doctest::Approx(0.0));
+  CHECK(*runs[1].second.accuracy == doctest::Approx(1.0));
+  for (unsigned i(2); i < runs.size(); ++i)
+    CHECK_FALSE(runs[i].second.accuracy);
+}
+
+TEST_CASE("XML R2 rejects malformed scores and preserves failed predictions")
+{
+  tinyxml2::XMLDocument doc;
+  REQUIRE(doc.Parse(
+    "<ultra><summary><runs>9</runs><best><r2>0.75x</r2></best>"
+    "<threshold><r2>-inf</r2></threshold><run_measurements>"
+    "<run><r2> -2.5e-1 </r2></run>"
+    "<run><r2>1</r2></run>"
+    "<run><r2> -inf </r2></run>"
+    "<run><r2>0.75x</r2></run>"
+    "<run><r2>-infjunk</r2></run>"
+    "<run><r2>1.1</r2></run>"
+    "<run><r2>nan</r2></run>"
+    "<run><r2>inf</r2></run>"
+    "<run><r2/></run>"
+    "</run_measurements></summary></ultra>") == tinyxml2::XML_SUCCESS);
+  const summary_data summary(doc);
+  CHECK_FALSE(summary.best_r2);
+  CHECK_FALSE(summary.threshold.r2);
+  const auto &runs(summary.run_measurements);
+  REQUIRE(runs.size() == 9);
+  REQUIRE(runs[0].second.r2);
+  REQUIRE(runs[1].second.r2);
+  REQUIRE(runs[2].second.r2);
+  CHECK(*runs[0].second.r2 == doctest::Approx(-0.25));
+  CHECK(*runs[1].second.r2 == doctest::Approx(1.0));
+  CHECK(std::isinf(*runs[2].second.r2));
+  CHECK(*runs[2].second.r2 < 0);
+  for (unsigned i(3); i < runs.size(); ++i)
+    CHECK_FALSE(runs[i].second.r2);
+}
+
 TEST_CASE("Summary files require valid XML and matching checksums")
 {
   const fs::path path("wopr_summary_check.xml");
@@ -400,6 +474,60 @@ TEST_CASE("JavaScript tooltip renderers reflect comparisons, timings and missing
         ultra::fitnd{-1.0}, reference_accuracy[i]});
   }
   write_case("sensitivity", sensitivity, rs::exec_mode::run);
+
+  auto regression(make_collection(false));
+  regression.resize(1);
+  auto &current(regression.front().current);
+  current.runs = 4;
+  current.best_run = 0;
+  current.best_fit = {-1.0};
+  current.best_prg = "x";
+  current.run_measurements = {
+    {0, {{-1.0}, {}, -0.5}},
+    {1, {{-2.0}, {}, 1.0}},
+    {2, {{-3.0}, {}, -2.0}},
+    {3, {{-4.0}, {}, -std::numeric_limits<double>::infinity()}}
+  };
+  write_case("regression", regression, rs::exec_mode::run);
+  regression.front().reference.runs = 1;
+  regression.front().reference.best_fit = {-2.0};
+  write_case("legacy_reference", regression, rs::exec_mode::summary);
+  regression.front().reference = {};
+  current.runs = 1;
+  current.run_measurements = {current.run_measurements.back()};
+  current.best_run = 3;
+  current.best_fit = {-4.0};
+  write_case("failed_predictions", regression, rs::exec_mode::run);
+
+  tinyxml2::XMLDocument reg_doc, cls_doc;
+  REQUIRE(reg_doc.Parse(
+    "<ultra><summary><runs>2</runs><best><run>1</run><r2>-0.25</r2>"
+    "<code>x</code></best></summary></ultra>") == tinyxml2::XML_SUCCESS);
+  REQUIRE(cls_doc.Parse(
+    "<ultra><summary><runs>3</runs><best><accuracy>0.875</accuracy>"
+    "<code>y</code></best></summary></ultra>") == tinyxml2::XML_SUCCESS);
+  write_case("best_only", {
+    {.name = "Regression", .current = summary_data(reg_doc)},
+    {.name = "Classification", .current = summary_data(cls_doc)}
+  }, rs::exec_mode::summary);
+
+  REQUIRE(cls_doc.Parse(
+    "<ultra><summary><runs>2</runs><run_measurements>"
+    "<run id='0'><fitness>-2</fitness><accuracy>1.5</accuracy></run>"
+    "<run id='1'><fitness>-1</fitness><accuracy>0</accuracy></run>"
+    "</run_measurements></summary></ultra>") == tinyxml2::XML_SUCCESS);
+  write_case("invalid_accuracy", {
+    {.name = "Classification", .current = summary_data(cls_doc)}
+  }, rs::exec_mode::summary);
+
+  REQUIRE(reg_doc.Parse(
+    "<ultra><summary><runs>2</runs><best><run>1x</run><r2>0.75</r2>"
+    "<code>x</code></best><run_measurements>"
+    "<run id='1'><fitness>-1</fitness><r2>0.25</r2></run>"
+    "</run_measurements></summary></ultra>") == tinyxml2::XML_SUCCESS);
+  write_case("invalid_best_run", {
+    {.name = "Regression", .current = summary_data(reg_doc)}
+  }, rs::exec_mode::summary);
 
   auto sensitivity_no_ref(sensitivity);
   sensitivity_no_ref[0].reference = summary_data{};
@@ -682,7 +810,7 @@ TEST_CASE("Summary HTML export loads XML files and writes report")
     "<threshold><fitness>0.9</fitness><accuracy>0.8</accuracy></threshold>"
     "<distributions><fitness><mean>0.8</mean>"
     "<standard_deviation>0.05</standard_deviation></fitness></distributions>"
-    "<best><fitness>0.99</fitness><code>x + 1</code></best>"
+    "<best><fitness>0.99</fitness><run>2</run><code>x + 1</code></best>"
     "<run_measurements>"
     "<run id=\"0\"><fitness>0.80</fitness><accuracy>0.75</accuracy></run>"
     "<run id=\"2\"><fitness>0.99</fitness><accuracy>0.95</accuracy></run>"
@@ -706,6 +834,7 @@ TEST_CASE("Summary HTML export loads XML files and writes report")
   CHECK(written.contains("\"threshold_fitness\":0.9"));
   CHECK(written.contains("\"threshold_accuracy\":0.8"));
   CHECK(written.contains("\"current\":{\"runs\":4"));
+  CHECK(written.contains("\"best_run\":2"));
   CHECK(written.contains("\"best_prg\":\"x + 1\""));
   CHECK(written.contains(
     "\"run_measurements\":[{\"id\":2,\"fit\":0.99,\"acc\":0.95},"

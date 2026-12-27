@@ -52,6 +52,7 @@ namespace
     return ret;
 
   ret.runs = static_cast<unsigned>(stats.runs());
+  ret.best_run = static_cast<unsigned>(stats.best_run());
   ret.elapsed_time = stats.elapsed;
   ret.success_rate = stats.success_rate(threshold);
 
