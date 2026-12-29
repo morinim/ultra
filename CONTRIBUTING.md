@@ -35,7 +35,7 @@ Help improve issue management by reviewing tickets submitted by others. If a tic
 - add test cases that validate the reported issue.
 
 #### Submit patches for new and/or fixed behavior
-(requires to sign a [CLA][cla])
+(substantial changes require a [CLA][cla]; minor bug fixes and focused tests are exempt)
 
 For newcomers, explore the beginner-friendly tickets to get started.
 
