@@ -339,29 +339,38 @@ void problem::setup_terminals(symbol_init init_flags)
 
   if (has_flag(init_flags, symbol_init::ephemerals))
   {
-    std::vector<double> category_bounds(columns.size(), 0.0);
+    std::map<symbol::category_t, double> category_bounds;
 
     if (ds.task() == task_t::regression)
     {
       const dataframe_summary sum(ds);
 
       for (std::size_t i(1); i < columns.size(); ++i)
+      {
+        const auto category(columns[i].category());
+        if (category == symbol::undefined_category)
+          continue;
+
         if (const auto *stats = std::get_if<numeric_stats>(&sum[i].stats);
             stats && !stats->dist.empty())
         {
-          auto &bound(category_bounds[columns[i].category()]);
+          auto &bound(category_bounds[category]);
           bound = std::max(bound, internal::ephemeral_bound(stats->dist));
         }
+      }
     }
 
     for (auto category : columns.used_categories())
     {
+      if (category == symbol::undefined_category)
+        continue;
+
       const auto domain(columns.domain_of_category(category));
       if (!numerical_data_type(domain))
         continue;
 
-      const auto category_bound(category_bounds[category]);
-      const auto M(category_bound > 0.0 ? category_bound : 100.0);
+      const auto it(category_bounds.find(category));
+      const auto M(it == category_bounds.end() ? 100.0 : it->second);
 
       switch (domain)
       {
