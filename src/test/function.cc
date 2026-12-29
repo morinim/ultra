@@ -42,6 +42,35 @@ private:
   std::vector<ultra::value_t> params_;
 };
 
+class tracking_params : public ultra::function::params
+{
+public:
+  explicit tracking_params(std::initializer_list<ultra::value_t> v)
+    : params_(v), fetched_(v.size(), 0)
+  {
+  }
+
+  [[nodiscard]] ultra::value_t fetch_arg(std::size_t i) const override
+  {
+    fetched_.at(i) = 1;
+    return params_.at(i);
+  }
+
+  [[nodiscard]] ultra::value_t fetch_opaque_arg(std::size_t i) const override
+  {
+    return fetch_arg(i);
+  }
+
+  [[nodiscard]] bool fetched(std::size_t i) const
+  {
+    return fetched_.at(i) != 0;
+  }
+
+private:
+  std::vector<ultra::value_t> params_;
+  mutable std::vector<unsigned char> fetched_;
+};
+
 TEST_SUITE("FUNCTION")
 {
 
@@ -315,6 +344,24 @@ TEST_CASE("INTEGER")
   using namespace ultra;
   using ultra::integer::base;
 
+  SUBCASE("IntValueIndex")
+  {
+    const tracking_params pars({1, 2.5, 3, value_t{}});
+
+    CHECK(integer::internal::int_value_index(pars, {0, 2}));
+    CHECK(pars.fetched(0));
+    CHECK(!pars.fetched(1));
+    CHECK(pars.fetched(2));
+    CHECK(!pars.fetched(3));
+
+    CHECK(!integer::internal::int_value_index(pars, {1}));
+    CHECK(pars.fetched(1));
+    CHECK(!pars.fetched(3));
+
+    CHECK(!integer::internal::int_value_index(pars, {0, 3}));
+    CHECK(pars.fetched(3));
+  }
+
   SUBCASE("Literal")
   {
     integer::literal f(42);
@@ -378,6 +425,24 @@ TEST_CASE("INTEGER")
 
     CHECK(base(f.eval(debug_params({0, 1, 2, 3}))) == 3);
     CHECK(base(f.eval(debug_params({-1, -1, 0, 1}))) == 0);
+
+    {
+      const tracking_params pars({1, 1, 2, value_t{}});
+      CHECK(base(f.eval(pars)) == 2);
+      CHECK(pars.fetched(0));
+      CHECK(pars.fetched(1));
+      CHECK(pars.fetched(2));
+      CHECK(!pars.fetched(3));
+    }
+
+    {
+      const tracking_params pars({0, 1, value_t{}, 3});
+      CHECK(base(f.eval(pars)) == 3);
+      CHECK(pars.fetched(0));
+      CHECK(pars.fetched(1));
+      CHECK(!pars.fetched(2));
+      CHECK(pars.fetched(3));
+    }
   }
 
   SUBCASE("IfL")
@@ -387,6 +452,24 @@ TEST_CASE("INTEGER")
     CHECK(base(f.eval(debug_params({0, 1, 2, 3}))) == 2);
     CHECK(base(f.eval(debug_params({0, 0, 1, 2}))) == 2);
     CHECK(base(f.eval(debug_params({1, 0, 2, 3}))) == 3);
+
+    {
+      const tracking_params pars({0, 1, 2, value_t{}});
+      CHECK(base(f.eval(pars)) == 2);
+      CHECK(pars.fetched(0));
+      CHECK(pars.fetched(1));
+      CHECK(pars.fetched(2));
+      CHECK(!pars.fetched(3));
+    }
+
+    {
+      const tracking_params pars({1, 1, value_t{}, 3});
+      CHECK(base(f.eval(pars)) == 3);
+      CHECK(pars.fetched(0));
+      CHECK(pars.fetched(1));
+      CHECK(!pars.fetched(2));
+      CHECK(pars.fetched(3));
+    }
   }
 
   SUBCASE("IfZ")
@@ -396,6 +479,22 @@ TEST_CASE("INTEGER")
     CHECK(base(f.eval(debug_params({0, 1, 2}))) == 1);
     CHECK(base(f.eval(debug_params({1, 0, 2}))) == 2);
     CHECK(base(f.eval(debug_params({-1, 0, 2}))) == 2);
+
+    {
+      const tracking_params pars({0, 1, value_t{}});
+      CHECK(base(f.eval(pars)) == 1);
+      CHECK(pars.fetched(0));
+      CHECK(pars.fetched(1));
+      CHECK(!pars.fetched(2));
+    }
+
+    {
+      const tracking_params pars({1, value_t{}, 2});
+      CHECK(base(f.eval(pars)) == 2);
+      CHECK(pars.fetched(0));
+      CHECK(!pars.fetched(1));
+      CHECK(pars.fetched(2));
+    }
   }
 
   SUBCASE("Mod")

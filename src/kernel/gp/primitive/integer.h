@@ -18,7 +18,9 @@
 #include "kernel/terminal.h"
 #include "kernel/gp/function.h"
 
+#include <algorithm>
 #include <climits>
+#include <initializer_list>
 #include <limits>
 
 /// Integer overflow is undefined behaviour. This means that implementations
@@ -35,16 +37,13 @@ namespace ultra::integer
 namespace internal
 {
 
-[[nodiscard]] inline bool int_value_index(const function *f,
-                                          const function::params &pars)
+[[nodiscard]] inline bool int_value_index(const function::params &pars,
+                                          std::initializer_list<std::size_t> is)
 {
-  Ensures(f);
-
-  for (std::size_t i(0); i < f->arity(); ++i)
-    if (pars[i].index() != d_int)
-      return false;
-
-  return true;
+  return std::ranges::all_of(is, [&pars](std::size_t i)
+  {
+    return pars[i].index() == d_int;
+  });
 }
 
 }  // namespace internal
@@ -111,7 +110,7 @@ public:
 
   [[nodiscard]] value_t eval(const params &pars) const final
   {
-    Expects(internal::int_value_index(this, pars));
+    Expects(internal::int_value_index(pars, {0, 1}));
 
     const auto v0(base(pars[0]));
     const auto v1(base(pars[1]));
@@ -144,7 +143,7 @@ public:
 
   [[nodiscard]] value_t eval(const params &pars) const final
   {
-    Expects(internal::int_value_index(this, pars));
+    Expects(internal::int_value_index(pars, {0, 1}));
 
     const auto v0(base(pars[0]));
     const auto v1(base(pars[1]));
@@ -185,12 +184,19 @@ public:
 
   [[nodiscard]] value_t eval(const params &pars) const final
   {
-    Expects(internal::int_value_index(this, pars));
+    Expects(internal::int_value_index(pars, {0, 1}));
 
     const auto v0(base(pars[0]));
     const auto v1(base(pars[1]));
 
-    return v0 == v1 ? pars[2] : pars[3];
+    if (v0 == v1)
+    {
+      Expects(internal::int_value_index(pars, {2}));
+      return pars[2];
+    }
+
+    Expects(internal::int_value_index(pars, {3}));
+    return pars[3];
   }
 };
 
@@ -221,12 +227,19 @@ public:
 
   [[nodiscard]] value_t eval(const params &pars) const final
   {
-    Expects(internal::int_value_index(this, pars));
+    Expects(internal::int_value_index(pars, {0, 1}));
 
     const auto v0(base(pars[0]));
     const auto v1(base(pars[1]));
 
-    return v0 < v1 ? pars[2] : pars[3];
+    if (v0 < v1)
+    {
+      Expects(internal::int_value_index(pars, {2}));
+      return pars[2];
+    }
+
+    Expects(internal::int_value_index(pars, {3}));
+    return pars[3];
   }
 };
 
@@ -257,9 +270,16 @@ public:
 
   [[nodiscard]] value_t eval(const params &pars) const final
   {
-    Expects(internal::int_value_index(this, pars));
+    Expects(internal::int_value_index(pars, {0}));
 
-    return base(pars[0]) == 0 ? pars[1] : pars[2];
+    if (base(pars[0]) == 0)
+    {
+      Expects(internal::int_value_index(pars, {1}));
+      return pars[1];
+    }
+
+    Expects(internal::int_value_index(pars, {2}));
+    return pars[2];
   }
 };
 
@@ -283,7 +303,7 @@ public:
 
   [[nodiscard]] value_t eval(const params &pars) const final
   {
-    Expects(internal::int_value_index(this, pars));
+    Expects(internal::int_value_index(pars, {0, 1}));
 
     const auto v0(base(pars[0]));
     const auto v1(base(pars[1]));
@@ -314,7 +334,7 @@ public:
 
   [[nodiscard]] value_t eval(const params &pars) const final
   {
-    Expects(internal::int_value_index(this, pars));
+    Expects(internal::int_value_index(pars, {0, 1}));
 
     if constexpr (sizeof(std::intmax_t) >= 2 * sizeof(D_INT))
     {
@@ -386,7 +406,7 @@ public:
 
   [[nodiscard]] value_t eval(const params &pars) const final
   {
-    Expects(internal::int_value_index(this, pars));
+    Expects(internal::int_value_index(pars, {0, 1}));
 
     const auto v0(base(pars[0]));
     const auto v1(base(pars[1]));
@@ -414,7 +434,7 @@ public:
 
   [[nodiscard]] value_t eval(const params &pars) const final
   {
-    Expects(internal::int_value_index(this, pars));
+    Expects(internal::int_value_index(pars, {0, 1}));
 
     const auto v0(base(pars[0]));
     const auto v1(base(pars[1]));
