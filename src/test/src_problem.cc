@@ -459,7 +459,7 @@ TEST_CASE("ephemeral bounds use weighted absolute percentiles")
     for (unsigned i(0); i < 19; ++i)
       dist.add(i % 2 ? -2.5 : 2.5);
     dist.add(-10000.0);
-    CHECK(src::internal::ephemeral_bound(dist) == doctest::Approx(2.5));
+    CHECK(src::internal::ephemeral_bound(dist) == doctest::Approx(3.0));
   }
 
   SUBCASE("nearest rank includes the maximum for fewer than twenty values")
@@ -467,7 +467,14 @@ TEST_CASE("ephemeral bounds use weighted absolute percentiles")
     for (unsigned i(0); i < 18; ++i)
       dist.add(2.5);
     dist.add(-10.5);
-    CHECK(src::internal::ephemeral_bound(dist) == doctest::Approx(10.5));
+    CHECK(src::internal::ephemeral_bound(dist) == doctest::Approx(20.0));
+  }
+
+  SUBCASE("bounded ranges without outliers cover the full support cleanly")
+  {
+    for (unsigned i(0); i < 200; ++i)
+      dist.add(-2.995 + 5.99 * static_cast<double>(i) / 199.0);
+    CHECK(src::internal::ephemeral_bound(dist) == doctest::Approx(3.0));
   }
 
   SUBCASE("small magnitudes retain a unit bound")
@@ -503,8 +510,8 @@ TEST_CASE("ephemeral bounds combine predictor column percentiles")
 
   const auto *number(dynamic_cast<const real::number *>(p.sset.decode("REAL")));
   REQUIRE(number);
-  CHECK(number->min() == doctest::Approx(-10.5));
-  CHECK(number->sup() == doctest::Approx(10.5));
+  CHECK(number->min() == doctest::Approx(-20.0));
+  CHECK(number->sup() == doctest::Approx(20.0));
 }
 
 TEST_CASE("ephemeral bounds for integer predictors")
@@ -655,8 +662,8 @@ TEST_CASE("unsupervised and void-column datasets")
     const auto *number(dynamic_cast<const real::number *>(
                          p.sset.decode("REAL")));
     REQUIRE(number);
-    CHECK(number->min() == doctest::Approx(-4.5));
-    CHECK(number->sup() == doctest::Approx(4.5));
+    CHECK(number->min() == doctest::Approx(-5.0));
+    CHECK(number->sup() == doctest::Approx(5.0));
   }
 }
 

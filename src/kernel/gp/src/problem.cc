@@ -80,6 +80,19 @@ bool compatible(const function::param_data_types &instance,
   return true;
 }
 
+[[nodiscard]] double ceil_sig1(double x)
+{
+  constexpr auto real_max(std::numeric_limits<D_DOUBLE>::max() / 2.0);
+  if (x <= 1.0)
+    return 1.0;
+  if (!std::isfinite(x) || x >= real_max)
+    return real_max;
+
+  const double step(std::pow(10.0, std::floor(std::log10(x))));
+  const double rounded(std::ceil(x / step) * step);
+  return std::isfinite(rounded) ? std::min(rounded, real_max) : real_max;
+}
+
 [[nodiscard]] double ephemeral_bound(const distribution<double> &dist)
 {
   if (dist.empty())
@@ -92,14 +105,17 @@ bool compatible(const function::param_data_types &instance,
   // Nearest-rank 95th percentile of the rounded absolute values.
   const auto rank(dist.size() - dist.size() / 20);
   std::uintmax_t cumulative(0);
-  constexpr auto real_max(std::numeric_limits<D_DOUBLE>::max() / 2.0);
 
   for (const auto &[magnitude, count] : magnitudes)
   {
     cumulative += count;
 
     if (cumulative >= rank)
-      return std::clamp(magnitude, 1.0, real_max);
+    {
+      const auto raw_max(std::max(std::abs(dist.min()), std::abs(dist.max())));
+      const auto bound(raw_max <= 2.0 * magnitude ? raw_max : magnitude);
+      return ceil_sig1(bound);
+    }
   }
 
   return 100.0;
