@@ -602,7 +602,7 @@ TEST_CASE_FIXTURE(fixture1, "Population log uses defaultfloat formatting")
     CHECK(pop_log == "\n\n0 -1.25 1 0 1\n");
   }
 
-  SUBCASE("Binned values")
+  SUBCASE("Compact bins")
   {
     logger.population_bins = 2;
     sum.az.add(ind, 0.0, uid);
@@ -610,7 +610,18 @@ TEST_CASE_FIXTURE(fixture1, "Population log uses defaultfloat formatting")
     sum.az.add(ind, 2.0, uid);
     logger.save_snapshot(pop, sum);
 
-    CHECK(pop_log == "\n\n0 0.5 1 1.5 2\n");
+    CHECK(pop_log == "\n\n0 @ 0 1 1 2\n");
+  }
+
+  SUBCASE("Sparse bins retain shorter midpoint pairs")
+  {
+    logger.population_bins = 8;
+    for (unsigned i(0); i < 8; ++i)
+      sum.az.add(ind, i / 10.0, uid);
+    sum.az.add(ind, 8.0, uid);
+    logger.save_snapshot(pop, sum);
+
+    CHECK(pop_log == "\n\n0 0.5 8 7.5 1\n");
   }
 }
 

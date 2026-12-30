@@ -22,6 +22,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "third_party/doctest/doctest.h"
 
+#include <locale>
 #include <sstream>
 #include <string>
 
@@ -107,9 +108,87 @@ TEST_CASE("population_line parsing")
     CHECK(pl.obs[2] == 30);
   }
 
+  SUBCASE("compact bins preserve gaps")
+  {
+    const population_line pl("5 @ -2 0.5 10 0 30");
+    CHECK(pl.generation == 5);
+    CHECK(pl.fit == std::vector<double>{-1.75, -0.75});
+    CHECK(pl.obs == std::vector<std::size_t>{10, 30});
+  }
+
+  SUBCASE("invalid compact bins")
+  {
+    for (const auto line : {"5 @ 0", "5 @ 0 0 1", "5 @ 0 -1 1", "5 @ nan 1 1",
+                            "5 @ inf 1 0", "5 @ 0 inf 1", "5 @ 0 nan 1",
+                            "5 @ 0 1", "5 @ 0 1 0", "5 @ 0 1 -1",
+                            "5 @ 0 1 1 x"})
+      CHECK_THROWS_AS(population_line{line}, ultra::exception::data_format);
+  }
+
   SUBCASE("incomplete observations throws")
   {
     CHECK_THROWS_AS(population_line("5 0.1"), ultra::exception::data_format);
+  }
+}
+
+TEST_CASE_FIXTURE(fixture1, "Compact population histogram round trip")
+{
+  using namespace ultra;
+
+  random::engine().seed(1973);
+  prob.params.population.individuals = 101;
+  prob.params.population.init_subgroups = 1;
+  layered_population<gp::individual> pop(prob);
+  const gp::individual ind(prob);
+  ultra::summary<gp::individual, double> sum;
+  for (unsigned i(0); i <= 100; ++i)
+    sum.az.add(ind, -12.5 + i * 0.125, pop.layer(0).uid());
+
+  const auto check_round_trip([&](const std::string &prefix)
+  {
+    std::string log;
+    search_log logger;
+    logger.dynamic = {};
+    logger.layers = {};
+    logger.population = &log;
+    logger.population_bins = 50;
+    logger.save_snapshot(pop, sum);
+
+    REQUIRE(log.starts_with(prefix));
+    const wopr::population_line pl(log);
+    REQUIRE(pl.fit.size() == 50);
+    REQUIRE(pl.obs.size() == 50);
+    for (unsigned i(0); i < 50; ++i)
+    {
+      CHECK(pl.fit[i] == doctest::Approx(-12.375 + i * 0.25));
+      CHECK(pl.obs[i] == (i == 49 ? 3u : 2u));
+    }
+  });
+
+  SUBCASE("default locale")
+  {
+    check_round_trip("\n\n0 @ -12.5 0.25 ");
+  }
+
+  SUBCASE("decimal comma locale")
+  {
+    struct comma_numpunct final : std::numpunct<char>
+    {
+      char do_decimal_point() const override { return ','; }
+    };
+
+    struct locale_guard
+    {
+      explicit locale_guard(const std::locale &loc)
+        : prev(std::locale::global(loc)) {}
+      ~locale_guard() { std::locale::global(prev); }
+
+      std::locale prev;
+    };
+
+    const locale_guard guard(std::locale(std::locale::classic(),
+                                         new comma_numpunct));
+    check_round_trip("\n\n0 @ -12,5 0,25 ");
   }
 }
 

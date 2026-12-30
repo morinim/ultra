@@ -20,13 +20,16 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <ostream>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 
 namespace ultra
@@ -142,6 +145,9 @@ public:
   sink layers {default_layers_file};
 
   /// Output sink for population fitness distribution snapshots.
+  /// Each generation is followed by fitness/count pairs or, when shorter,
+  /// `@ minimum step count0 count1 ...` including empty bins. Bin `i` has
+  /// midpoint `minimum + (i + 0.5) * step`.
   /// \note
   /// An empty sink disables population logging.
   /// \warning

@@ -122,9 +122,9 @@ void search_log::save_population(unsigned generation,
       for (const auto &[fit, freq] : fit_dist.seen())
         out << ' ' << fit << ' ' << freq;
     }
-    else if (range > 0)
+    else if (const auto step(range / static_cast<double>(population_bins));
+             range > 0 && step > 0)
     {
-      const auto step(range / static_cast<double>(population_bins));
       std::vector<std::uintmax_t> counts(population_bins, 0);
 
       // Distribute observations into bins.
@@ -141,14 +141,31 @@ void search_log::save_population(unsigned generation,
         }
       }
 
-      // Output only non-empty bins (using bin midpoint as the representative
-      // fitness).
+      // Round-trip both coordinates so readers can reconstruct the midpoints.
+      std::ostringstream compact;
+      if constexpr (std::is_same_v<decltype(step), const double>)
+      {
+        compact << std::format(" @ {:L} {:L}",
+                               static_cast<double>(min_val), step);
+        for (const auto count : counts)
+          compact << ' ' << count;
+      }
+
+      std::ostringstream pairs;
+      pairs.precision(out.precision());
       for (std::size_t b(0); b < population_bins; ++b)
         if (counts[b])
         {
           const auto center(min_val + (static_cast<double>(b) + 0.5) * step);
-          out << ' ' << center << ' ' << counts[b];
+          pairs << ' ' << center << ' ' << counts[b];
+          if (!compact.view().empty()
+              && compact.view().size() < pairs.view().size())
+          {
+            out << compact.view();
+            return "";
+          }
         }
+      out << pairs.view();
     }
     else  // all individuals have the exact same fitness
       out << ' ' << min_val << ' ' << fit_dist.size();

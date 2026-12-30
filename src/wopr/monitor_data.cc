@@ -15,6 +15,7 @@
 #include "kernel/exceptions.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iomanip>
 #include <random>
 #include <sstream>
@@ -155,9 +156,38 @@ population_line::population_line(const std::string &line)
     throw ultra::exception::data_format(
       "Cannot parse population file line (missing generation)");
 
-  ultra::fitnd fit_val;
   std::size_t obs_val;
+  ss >> std::ws;
+  if (ss.peek() == '@')
+  {
+    ss.get();
+    double minimum {};
+    double step {};
+    if (!(ss >> minimum >> step)
+        || !std::isfinite(minimum) || !std::isfinite(step) || !(step > 0))
+      throw ultra::exception::data_format("Invalid population bin parameters");
 
+    for (std::size_t i(0); ss >> std::ws && !ss.eof(); ++i)
+    {
+      if (ss.peek() == '-' || !(ss >> obs_val))
+        throw ultra::exception::data_format("Invalid population bin count");
+
+      if (obs_val)
+      {
+        const auto center(minimum + (static_cast<double>(i) + 0.5) * step);
+        if (!std::isfinite(center))
+          throw ultra::exception::data_format("Invalid population bin midpoint");
+        fit.push_back(center);
+        obs.push_back(obs_val);
+      }
+    }
+
+    if (fit.empty())
+      throw ultra::exception::data_format("Empty population histogram");
+    return;
+  }
+
+  ultra::fitnd fit_val;
   while (ss >> fit_val)
   {
     if (!(ss >> obs_val))
