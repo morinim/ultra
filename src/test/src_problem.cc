@@ -17,6 +17,7 @@
 #include "kernel/exceptions.h"
 #include "kernel/gp/primitive/integer.h"
 #include "kernel/gp/primitive/real.h"
+#include "kernel/gp/src/variable.h"
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "third_party/doctest/doctest.h"
@@ -699,6 +700,34 @@ TEST_CASE("multi_dataset schema cloning and problem validity")
   p.setup_symbols();
   CHECK(p.sset.terminals() == term_count);
   CHECK(p.sset.functions() == func_count);
+}
+
+TEST_CASE("variable precedence over colliding nominal attribute literal")
+{
+  using namespace ultra;
+  log::reporting_level = log::lWARNING;
+
+  // Earlier nominal column contains state "age", which matches the later
+  // variable column name. Variables must remain first in `sset` so
+  // `symbol_set::decode("age")` resolves to the variable on deserialisation.
+  std::istringstream input("target,kind,age\n1.0,age,42.0\n2.0,other,43.0\n");
+  src::dataframe::params params;
+  params.header();
+
+  src::problem p(src::dataframe(input, params), symbol_init::all);
+  REQUIRE(p.is_valid());
+  REQUIRE(p.ready().has_value());
+
+  const auto *var(dynamic_cast<const src::variable *>(p.sset.decode("age")));
+  REQUIRE(var);
+
+  const value_t original(var);
+  std::stringstream ss;
+  REQUIRE(save(ss, original));
+
+  value_t restored;
+  REQUIRE(load(ss, p.sset, restored));
+  CHECK(restored == original);
 }
 
 }  // TEST_SUITE
