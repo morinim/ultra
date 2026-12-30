@@ -22,9 +22,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
+#include <vector>
 
 namespace ultra::src
 {
@@ -80,6 +82,8 @@ bool compatible(const function::param_data_types &instance,
   return true;
 }
 
+// Rounds `x` up to one significant digit, clamped to [1.0, real_max] so
+// symmetric [-M, M) intervals stay well-scaled and overflow-free.
 [[nodiscard]] double ceil_sig1(double x)
 {
   constexpr auto real_max(std::numeric_limits<D_DOUBLE>::max() / 2.0);
@@ -98,27 +102,47 @@ bool compatible(const function::param_data_types &instance,
   if (dist.empty())
     return 100.0;
 
-  std::map<double, std::uintmax_t> magnitudes;
-  for (const auto &[value, count] : dist.seen())
-    magnitudes[std::abs(value)] += count;
+  // Splits the already-sorted std::map at 0.0.
+  const auto &seen(dist.seen());
 
-  // Nearest-rank 95th percentile of the rounded absolute values.
+  // `pos` walks [0.0, +inf) forward in ascending |value| order.
+  auto pos(seen.lower_bound(0.0));
+
+  // `neg` walks (-inf, 0.0) backward in ascending |value| order.
+  auto neg(std::make_reverse_iterator(pos));
+
+  // Nearest-rank 95th percentile of the absolute values.
   const auto rank(dist.size() - dist.size() / 20);
   std::uintmax_t cumulative(0);
+  double magnitude(0.0);
 
-  for (const auto &[magnitude, count] : magnitudes)
+  // Each iteration consumes the smaller magnitude of the two fronts and stops
+  // as soon as cumulative >= rank, using O(1) extra memory and at most O(U)
+  // steps (where U = seen.size()).
+  while (cumulative < rank && (pos != seen.end() || neg != seen.rend()))
   {
-    cumulative += count;
+    const bool has_neg(neg != seen.rend());
+    const bool has_pos(pos != seen.end());
 
-    if (cumulative >= rank)
+    if (!has_pos || (has_neg && std::abs(neg->first) <= std::abs(pos->first)))
     {
-      const auto raw_max(std::max(std::abs(dist.min()), std::abs(dist.max())));
-      const auto bound(raw_max <= 2.0 * magnitude ? raw_max : magnitude);
-      return ceil_sig1(bound);
+      magnitude = std::abs(neg->first);
+      cumulative += neg->second;
+      ++neg;
+    }
+    else
+    {
+      magnitude = std::abs(pos->first);
+      cumulative += pos->second;
+      ++pos;
     }
   }
 
-  return 100.0;
+  // Cover the full support when there are no extreme outliers; otherwise
+  // keep the 95th-percentile magnitude before rounding up.
+  const auto raw_max(std::max(std::abs(dist.min()), std::abs(dist.max())));
+  const auto bound(raw_max <= 2.0 * magnitude ? raw_max : magnitude);
+  return ceil_sig1(bound);
 }
 
 }  // namespace internal
@@ -279,46 +303,53 @@ void problem::setup_terminals(symbol_init init_flags)
   if (columns.size() <= 1)
     throw exception::insufficient_data("Cannot generate the terminal set");
 
-  // ********* Sets up variables *********
+  const auto col_categories(columns.categories());
+  const bool log_info(log::enabled(log::lINFO));
+
+  // Insert all variables before any nominal attributes so `symbol_set::decode`
+  // resolves colliding names to the variable during deserialisation.
   if (has_flag(init_flags, symbol_init::variables))
   {
     std::map<symbol::category_t, std::string> variables;
+
     for (std::size_t i(1); i < columns.size(); ++i)
     {
-      const auto category(columns[i].category());
-      if (columns[i].domain() == d_void
-          || category == symbol::undefined_category)
+      const auto category(col_categories[i]);
+      if (category == symbol::undefined_category)
         continue;
 
-      // Sets up the variables (features).
       const auto name(columns[i].name().empty() ? "X" + std::to_string(i)
                                                 : columns[i].name());
 
-      if (insert<variable>(i - 1, name, category))
+      if (insert<variable>(i - 1, name, category) && log_info)
         variables[category] += " `" + name + "`";
     }
 
-    for (const auto &[category, inserted] : variables)
-      ultraINFO("Category {} variables:{}", category, inserted);
+    if (log_info)
+      for (const auto &[category, inserted] : variables)
+        ultraINFO("Category {} variables:{}", category, inserted);
   }
 
   // ********* Sets up nominal attributes *********
   if (has_flag(init_flags, symbol_init::attributes))
   {
     std::map<symbol::category_t, std::set<value_t>> attributes;
+
     for (std::size_t i(1); i < columns.size(); ++i)
     {
-      const auto category(columns[i].category());
-      if (columns[i].domain() == d_void
-          || category == symbol::undefined_category)
+      const auto category(col_categories[i]);
+      if (category == symbol::undefined_category || columns[i].states().empty())
         continue;
 
-      for (auto &attr(attributes[category]); const auto &s : columns[i].states())
-        if (!attr.contains(s))
+      auto &attr(attributes[category]);
+      const auto domain(columns[i].domain());
+
+      for (const auto &s : columns[i].states())
+        if (const auto it(attr.lower_bound(s)); it == attr.end() || *it != s)
         {
           bool ok(false);
 
-          switch (columns[i].domain())
+          switch (domain)
           {
           case d_double:
             ok = insert<real::literal>(std::get<D_DOUBLE>(s), category);
@@ -335,27 +366,29 @@ void problem::setup_terminals(symbol_init init_flags)
           }
 
           if (ok)
-            attr.insert(s);
+            attr.emplace_hint(it, s);
         }
     }
 
-    for (const auto &[category, inserted] : attributes)
-      if (!inserted.empty())
-      {
-        std::string attributes_in_category;
+    if (log_info)
+      for (const auto &[category, inserted] : attributes)
+        if (!inserted.empty())
+        {
+          std::string attributes_in_category;
 
-        for (const auto &attribute : inserted)
-          attributes_in_category += " `" + lexical_cast<std::string>(attribute)
-                                    + "`";
+          for (const auto &attribute : inserted)
+            attributes_in_category +=
+              " `" + lexical_cast<std::string>(attribute) + "`";
 
-        ultraINFO("Category {} attributes: {}",
-                  category, attributes_in_category);
-      }
+          ultraINFO("Category {} attributes:{}",
+                    category, attributes_in_category);
+        }
   }
 
   if (has_flag(init_flags, symbol_init::ephemerals))
   {
-    std::map<symbol::category_t, double> category_bounds;
+    const auto cat_domains(columns.category_domains());
+    std::vector<double> category_bounds(cat_domains.size(), 0.0);
 
     if (ds.task() == task_t::regression)
     {
@@ -363,7 +396,7 @@ void problem::setup_terminals(symbol_init init_flags)
 
       for (std::size_t i(1); i < columns.size(); ++i)
       {
-        const auto category(columns[i].category());
+        const auto category(col_categories[i]);
         if (category == symbol::undefined_category)
           continue;
 
@@ -376,17 +409,15 @@ void problem::setup_terminals(symbol_init init_flags)
       }
     }
 
-    for (auto category : columns.used_categories())
+    for (symbol::category_t category(0); category < cat_domains.size();
+         ++category)
     {
-      if (category == symbol::undefined_category)
-        continue;
-
-      const auto domain(columns.domain_of_category(category));
+      const auto domain(cat_domains[category]);
       if (!numerical_data_type(domain))
         continue;
 
-      const auto it(category_bounds.find(category));
-      const auto M(it == category_bounds.end() ? 100.0 : it->second);
+      const auto M(category_bounds[category] > 0.0 ? category_bounds[category]
+                                                   : 100.0);
 
       switch (domain)
       {
@@ -452,21 +483,20 @@ void problem::setup_symbols(symbol_init init_flags)
   {
     ultraINFO("Setting up functions...");
 
+    const bool log_info(log::enabled(log::lINFO));
     std::map<symbol::category_t, std::string> symbols;
-    const auto add_symbol([&symbols](symbol *s)
+    const auto add_symbol([&symbols, log_info](symbol *s)
     {
-      if (s)
+      if (s && log_info)
         symbols[s->category()] += " `" + s->name() + "`";
     });
 
-    const auto &columns(data[dataset_t::training].columns);
+    const auto cat_domains(data[dataset_t::training].columns.category_domains());
 
-    for (auto category : columns.used_categories())
+    for (symbol::category_t category(0); category < cat_domains.size();
+         ++category)
     {
-      if (category == symbol::undefined_category)
-        continue;
-
-      const auto domain(columns.domain_of_category(category));
+      const auto domain(cat_domains[category]);
 
       switch (domain)
       {
@@ -475,10 +505,8 @@ void problem::setup_symbols(symbol_init init_flags)
 
       case d_double:
         add_symbol(insert<real::add>(category));
-        add_symbol(insert<real::div>(
-                     category, function::param_data_types{category, category}));
-        add_symbol(insert<real::mul>(
-                     category, function::param_data_types{category, category}));
+        add_symbol(insert<real::div>(category, {category, category}));
+        add_symbol(insert<real::mul>(category, {category, category}));
         add_symbol(insert<real::sin>(category));
         add_symbol(insert<real::sub>(category));
 
@@ -494,18 +522,15 @@ void problem::setup_symbols(symbol_init init_flags)
       case d_int:
         add_symbol(insert<integer::add>(category));
         add_symbol(insert<integer::sub>(category));
-        add_symbol(insert<integer::mul>(
-                     category, function::param_data_types{category, category}));
-        add_symbol(insert<integer::div>(
-                     category, function::param_data_types{category, category}));
+        add_symbol(insert<integer::mul>(category, {category, category}));
+        add_symbol(insert<integer::div>(category, {category, category}));
         break;
 
       case d_string:
         add_symbol(insert<str::ife>(
                      symbol::default_category,
-                     function::param_data_types{category, category,
-                                                symbol::default_category,
-                                                symbol::default_category}));
+                     {category, category,
+                      symbol::default_category, symbol::default_category}));
         break;
 
       default:

@@ -447,16 +447,71 @@ symbol::category_t columns_info::category(const column_info &ci) const
 }
 
 ///
+/// \return per-column category IDs (or `symbol::undefined_category` for void)
+///
+std::vector<symbol::category_t> columns_info::categories() const
+{
+  std::vector<symbol::category_t> out;
+  out.reserve(cols_.size());
+
+  // Only used when `typing_ == typing::weak`.
+  std::map<domain_t, symbol::category_t> domain_cat;
+  symbol::category_t next_category(0);
+
+  for (const auto &col : cols_)
+  {
+    const domain_t d(evaluation_domain(col));
+
+    if (d == d_void)
+      out.push_back(symbol::undefined_category);
+    else if (typing_ == typing::strong || d == d_string)
+      out.push_back(next_category++);
+    else if (const auto it(domain_cat.find(d)); it != domain_cat.end())
+      out.push_back(it->second);
+    else
+    {
+      const auto id(next_category++);
+      domain_cat.emplace(d, id);
+      out.push_back(id);
+    }
+  }
+
+  return out;
+}
+
+///
+/// \return evaluation domain indexed by dense non-void `symbol::category_t`
+///
+std::vector<domain_t> columns_info::category_domains() const
+{
+  std::vector<domain_t> domains;
+  std::map<domain_t, symbol::category_t> domain_cat;
+
+  for (const auto &col : cols_)
+  {
+    const domain_t d(evaluation_domain(col));
+    if (d == d_void)
+      continue;
+
+    if (typing_ == typing::strong || d == d_string)
+      domains.push_back(d);
+    else if (!domain_cat.contains(d))
+    {
+      domain_cat.emplace(d, static_cast<symbol::category_t>(domains.size()));
+      domains.push_back(d);
+    }
+  }
+
+  return domains;
+}
+
+///
 /// \return a set of all categories used across columns
 ///
 std::set<symbol::category_t> columns_info::used_categories() const
 {
-  std::set<symbol::category_t> categories;
-
-  for (const auto &col : cols_)
-    categories.insert(category(col));
-
-  return categories;
+  const auto cats(categories());
+  return {cats.begin(), cats.end()};
 }
 
 ///
@@ -467,11 +522,11 @@ std::set<symbol::category_t> columns_info::used_categories() const
 ///
 domain_t columns_info::domain_of_category(symbol::category_t target) const
 {
-  const auto it(std::ranges::find_if(
-                  cols_,
-                  [target](const auto &ci) {return ci.category() == target;}));
+  if (target == symbol::undefined_category)
+    return d_void;
 
-  return it == cols_.end() ? d_void : evaluation_domain(*it);
+  const auto domains(category_domains());
+  return target < domains.size() ? domains[target] : d_void;
 }
 
 ///
@@ -479,10 +534,8 @@ domain_t columns_info::domain_of_category(symbol::category_t target) const
 ///
 bool columns_info::is_valid() const
 {
-  for (std::size_t i(0); i < cols_.size(); ++i)
+  for (const auto &c : cols_)
   {
-    const auto &c(cols_[i]);
-
     if (!basic_data_type(c.domain()))
       return false;
 
@@ -490,16 +543,19 @@ bool columns_info::is_valid() const
       return false;
 
     if (std::ranges::any_of(c.states(),
-                            [&c](const auto &v)
-                            { return v.index() != c.domain(); }))
+                            [d = c.domain()](const auto &v)
+                            { return v.index() != d; }))
       return false;
-
-    const auto cat(c.category());
-    const auto dom(evaluation_domain(c));
-    for (std::size_t j(i + 1); j < cols_.size(); ++j)
-      if (cat == cols_[j].category() && dom != evaluation_domain(cols_[j]))
-        return false;
   }
+
+  const auto cats(categories());
+  const auto domains(category_domains());
+
+  for (std::size_t i(0); i < cols_.size(); ++i)
+    if (cats[i] != symbol::undefined_category
+        && (cats[i] >= domains.size()
+            || domains[cats[i]] != evaluation_domain(cols_[i])))
+      return false;
 
   return true;
 }
