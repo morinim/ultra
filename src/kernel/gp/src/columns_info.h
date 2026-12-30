@@ -183,12 +183,11 @@ public:
   // ---- Misc ----
   void data_typing(typing) noexcept;
 
-  template<DataframeMatrix R>
-  void build(const R &, std::optional<std::size_t>);
+  template<DataframeMatrix R> void build(const R &, std::optional<std::size_t>);
 
-  std::vector<symbol::category_t> categories() const;
-  std::vector<domain_t> category_domains() const;
-  std::set<symbol::category_t> used_categories() const;
+  [[nodiscard]] std::vector<symbol::category_t> categories() const;
+  [[nodiscard]] std::vector<domain_t> category_domains() const;
+  [[nodiscard]] std::set<symbol::category_t> used_categories() const;
 
   [[nodiscard]] domain_t domain_of_category(symbol::category_t) const;
 

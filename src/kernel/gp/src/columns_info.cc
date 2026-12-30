@@ -17,6 +17,38 @@
 #include <algorithm>
 #include <map>
 
+namespace
+{
+
+class category_tracker
+{
+public:
+  explicit category_tracker(ultra::src::typing t) noexcept : typing_(t) {}
+
+  [[nodiscard]] std::pair<ultra::symbol::category_t, bool> assign(
+    ultra::domain_t d)
+  {
+    if (d == ultra::d_void)
+      return {ultra::symbol::undefined_category, false};
+
+    if (typing_ == ultra::src::typing::strong || d == ultra::d_string)
+      return {next_++, true};
+
+    const auto [it, inserted] = domain_cat_.try_emplace(d, next_);
+    if (inserted)
+      ++next_;
+
+    return {it->second, inserted};
+  }
+
+private:
+  ultra::src::typing typing_;
+  ultra::symbol::category_t next_ {0};
+  std::map<ultra::domain_t, ultra::symbol::category_t> domain_cat_ {};
+};
+
+}  // namespace
+
 namespace ultra::src
 {
 
@@ -417,30 +449,11 @@ symbol::category_t columns_info::category(const column_info &ci) const
     return symbol::undefined_category;
 
   const auto target(get_index(ci, cols_));
-
-  // This is only used when `typing_ == typing::weak`.
-  std::map<domain_t, symbol::category_t> domain_cat;
-
+  category_tracker tracker(typing_);
   symbol::category_t id(symbol::undefined_category);
-  symbol::category_t next_category(0);
 
   for (std::size_t i(0); i <= target; ++i)  // identifying `i`-th column
-  {
-    const domain_t d(evaluation_domain(cols_[i]));
-
-    if (d == d_void)
-      continue;
-
-    if (typing_ == typing::strong || d == d_string)
-      id = next_category++;
-    else if (const auto it(domain_cat.find(d)); it != domain_cat.end())
-      id = it->second;
-    else
-    {
-      id = next_category++;
-      domain_cat.emplace(d, id);
-    }
-  }
+    id = tracker.assign(evaluation_domain(cols_[i])).first;
 
   Ensures(id != symbol::undefined_category);
   return id;
@@ -454,27 +467,9 @@ std::vector<symbol::category_t> columns_info::categories() const
   std::vector<symbol::category_t> out;
   out.reserve(cols_.size());
 
-  // Only used when `typing_ == typing::weak`.
-  std::map<domain_t, symbol::category_t> domain_cat;
-  symbol::category_t next_category(0);
-
+  category_tracker tracker(typing_);
   for (const auto &col : cols_)
-  {
-    const domain_t d(evaluation_domain(col));
-
-    if (d == d_void)
-      out.push_back(symbol::undefined_category);
-    else if (typing_ == typing::strong || d == d_string)
-      out.push_back(next_category++);
-    else if (const auto it(domain_cat.find(d)); it != domain_cat.end())
-      out.push_back(it->second);
-    else
-    {
-      const auto id(next_category++);
-      domain_cat.emplace(d, id);
-      out.push_back(id);
-    }
-  }
+    out.push_back(tracker.assign(evaluation_domain(col)).first);
 
   return out;
 }
@@ -485,22 +480,11 @@ std::vector<symbol::category_t> columns_info::categories() const
 std::vector<domain_t> columns_info::category_domains() const
 {
   std::vector<domain_t> domains;
-  std::map<domain_t, symbol::category_t> domain_cat;
 
+  category_tracker tracker(typing_);
   for (const auto &col : cols_)
-  {
-    const domain_t d(evaluation_domain(col));
-    if (d == d_void)
-      continue;
-
-    if (typing_ == typing::strong || d == d_string)
+    if (const auto d(evaluation_domain(col)); tracker.assign(d).second)
       domains.push_back(d);
-    else if (!domain_cat.contains(d))
-    {
-      domain_cat.emplace(d, static_cast<symbol::category_t>(domains.size()));
-      domains.push_back(d);
-    }
-  }
 
   return domains;
 }
