@@ -78,21 +78,21 @@ inline void rewind(std::istream &is)
 ///
 struct dialect
 {
-  /// A one-character string used to separate fields. When `0` triggers the
-  /// sniffer.
+  /// Field separator character (`0` indicates single-column input when used
+  /// directly; `parser(is)` sniffs it automatically).
   char delimiter {0};
-  /// When `true` skips leading and trailing spaces adjacent to commas.
+  /// When `true` trims leading and trailing whitespace around fields.
   bool trim_ws {false};
   /// If `HAS_HEADER` assumes a header row is present; if `GUESS_HEADER`,
   /// sniffs.
   enum header_e {GUESS_HEADER = -1, NO_HEADER = 0, HAS_HEADER = 1} has_header
   {GUESS_HEADER};
-  /// Controls whether quotes should be keep by the reader.
+  /// Controls whether quotes should be kept by the reader.
   /// - `KEEP_QUOTES`. Always keep the quotes;
   /// - `REMOVE_QUOTES`. Never keep quotes.
   /// It defaults to `REMOVE_QUOTES`.
   enum quoting_e {KEEP_QUOTES, REMOVE_QUOTES} quoting {REMOVE_QUOTES};
-};  // class dialect
+};  // struct dialect
 
 ///
 /// Simple parser for CSV files.
@@ -131,7 +131,6 @@ public:
   [[nodiscard]] const_iterator end() const noexcept;
 
 private:
-  // DO NOT move this. `is` must be initialized before other data members.
   std::istream *is_;
 
   filter_hook_t filter_hook_ {nullptr};
@@ -228,10 +227,6 @@ private:
   value_type parse_line(const std::string &);
   void get_input();
 
-  // Data members MUST BE INITIALIZED IN THE CORRECT ORDER:
-  // * `value_` is initialized via the `get_input` member function;
-  // * `get_input` works only if `_ptr` is already initialized.
-  // So it's important that `value_` is the last value to be initialized.
   std::istream *ptr_;
   parser::filter_hook_t filter_hook_;
   dialect dialect_;
@@ -269,11 +264,18 @@ enum column_tag : std::ptrdiff_t
 
 struct char_stat
 {
-  char_stat(unsigned cf = 0, unsigned w = 0) : char_freq(cf), weight(w) {}
+  char_stat(unsigned cf = 0, unsigned w = 0) noexcept
+    : char_freq(cf), weight(w) {}
 
   unsigned char_freq {0};
   unsigned weight {0};
 };
+
+[[nodiscard]] inline bool is_blank(const std::string &s) noexcept
+{
+  return std::all_of(s.begin(), s.end(),
+                     [](unsigned char c) { return std::isspace(c); });
+}
 
 ///
 /// \param[in] s the input string
@@ -315,8 +317,8 @@ struct char_stat
 /// Calculates the mode of a sequence of natural numbers.
 ///
 /// \param[in] v a sequence of natural numbers
-/// \return    a vector of `char_stat` pairs (the input sequence may have
-///            more than one mode)
+/// \return      a vector of `char_stat` pairs (the input sequence may have
+///              more than one mode)
 ///
 /// \warning
 /// Assumes a sorted input vector.
@@ -357,9 +359,9 @@ struct char_stat
 
 [[nodiscard]] inline column_tag find_column_tag(const std::string &s)
 {
-  if (const auto ts(internal::trim(s)); ts.empty())
+  if (is_blank(s))
     return none_tag;
-  else if (internal::is_number(ts))
+  if (is_number(s))
     return number_tag;
 
   // Length is taken from the original field to preserve structural width.
@@ -432,11 +434,8 @@ struct char_stat
       {
         if (column_types[field] == skip_tag)  // inconsistent column
           continue;
-        if (trim(row[field]).empty())         // missing values
-          continue;
-
         const auto this_tag(find_column_tag(row[field]));
-        if (column_types[field] == this_tag)  // matching column type
+        if (this_tag == none_tag || column_types[field] == this_tag)
           continue;
 
         if (capitalized(header[field]) && lower_case(row[field]))
@@ -527,8 +526,8 @@ struct char_stat
 {
   static const std::vector preferred = {',', ';', '\t', ':', '|'};
 
-  // `count[c]` is a vector with information about character `c`. It grows
-  // one element every time a new input line is read.
+  // `count[c]` is a vector with information about character `c`. It grows one
+  // element every time a new input line is read.
   // `count[c][l]` contains the number of unquoted occurrences of character `c`
   // in line `l`.
   // `count` only contains entries for preferred delimiter candidates.
@@ -537,24 +536,38 @@ struct char_stat
   std::size_t scanned(0);
 
   for (std::string line; std::getline(is, line) && lines;)
-  {
-    if (trim(line).empty())
-      continue;
+    if (!is_blank(line))
+    {
+      for (unsigned char c : preferred)
+        count[c].push_back(count_unquoted(line, c));
 
-    for (unsigned char c : preferred)
-      count[c].push_back(count_unquoted(line, c));
-
-    --lines;
-    ++scanned;
-  }
+      --lines;
+      ++scanned;
+    }
 
   if (!scanned)  // empty input file
     return 0;
 
-  // `mode_weight[c]` stores a couple of values specifying:
-  // 1. how many times character `c` usually appears in a line of the CSV file;
-  // 2. a weight (the number of lines for which condition 1 holds).
-  std::map<char, char_stat> mode_weight;
+  char best(0);
+  unsigned max_matching_lines(0);
+
+  // Consider this CSV file:
+  //
+  // a,b,c
+  // 1,2,3
+  // 4,5,6
+  // 7,8
+  // 9,10,11
+  //
+  // The number of commas per line is:
+  //
+  //  {2, 2, 2, 1, 2}
+  //
+  // - `char_freq` is 2 because two commas per line is the most common pattern;
+  // - weight is 4 because four lines follow that pattern.
+  //
+  // `max_matching_lines` keeps the highest such count among all candidate
+  // delimiters.
 
   for (auto &[c, cf] : count)
   {
@@ -562,26 +575,16 @@ struct char_stat
 
     const auto mf(mode(cf));
 
-    if (mf.empty() || mf.size() > 1 || mf.front().char_freq == 0)
-      mode_weight[c] = {0u, 0u};
-    else
-      mode_weight[c] = mf.front();
+    if (mf.size() == 1 && mf.front().char_freq != 0
+        && mf.front().weight > max_matching_lines)
+    {
+      best = c;
+      max_matching_lines = mf.front().weight;
+    }
   }
 
-  const auto res(std::max_element(mode_weight.begin(), mode_weight.end(),
-                                  [](const auto &l, const auto &r)
-                                  {
-                                    return l.second.weight < r.second.weight;
-                                  }));
-
-  if (res->second.char_freq == 0)
-    return 0;
-
   // Delimiter must consistently appear in the input lines.
-  if (3 * res->second.weight < 2 * scanned)
-    return 0;
-
-  return res->first;
+  return 3 * max_matching_lines >= 2 * scanned ? best : 0;
 }
 
 }  // namespace internal
@@ -645,7 +648,7 @@ inline parser::parser(std::istream &is) : parser(is, {})
 }
 
 ///
-/// Initializes the parser trying by sniffing the CSV format.
+/// Initializes the parser with an explicit CSV dialect.
 ///
 /// \param[in] is input stream containing CSV data
 /// \param[in] d  dialect used for CSV data
@@ -666,7 +669,7 @@ inline const pocket_csv::dialect &parser::active_dialect() const noexcept
 
 ///
 /// \param[in] delim separator character for fields
-/// \return          a reference to `this` object (fluent interface)
+/// \return          a reference to `*this` (lvalue) or a copy (rvalue)
 ///
 inline parser &parser::delimiter(char delim) & noexcept
 {
@@ -681,7 +684,7 @@ inline parser parser::delimiter(char delim) && noexcept
 
 ///
 /// \param[in] q quoting style (see `pocket_csv::dialect`)
-/// \return      a reference to `this` object (fluent interface)
+/// \return      a reference to `*this` (lvalue) or a copy (rvalue)
 ///
 inline parser &parser::quoting(dialect::quoting_e q) & noexcept
 {
@@ -698,7 +701,7 @@ inline parser parser::quoting(dialect::quoting_e q) && noexcept
 ///
 /// Skips a possible header when iterating over the rows of the CSV file.
 ///
-/// \return a reference to `this` object (fluent interface)
+/// \return a reference to `*this` (lvalue) or a copy (rvalue)
 ///
 inline parser &parser::skip_header() & noexcept
 {
@@ -712,9 +715,8 @@ inline parser parser::skip_header() && noexcept
 }
 
 ///
-/// \param[in] t if `true` trims leading and trailing spaces adjacent to
-///              commas
-/// \return      a reference to `this` object (fluent interface)
+/// \param[in] t if `true` trims leading and trailing spaces around fields
+/// \return      a reference to `*this` (lvalue) or a copy (rvalue)
 ///
 /// \remark
 /// Trimming spaces is contentious and in fact the practice is specifically
@@ -734,25 +736,21 @@ inline parser parser::trim_ws(bool t) && noexcept
 
 ///
 /// \param[in] filter a filter function for CSV records
-/// \return           a reference to `this` object (fluent interface)
+/// \return           a reference to `*this` (lvalue) or a copy (rvalue)
 ///
 /// \note
 /// A filter function returns `true` for records that should be kept.
 ///
-/// \warning
-/// Usually, in C++, a fluent interface returns a **reference**.
-/// Here we return a **copy** of the object instead. This design decision is
-/// due to the fact that `parser` behaves somewhat like a Python generator and
-/// tends to be used in range-based for-loops.
-/// Users often write:
+/// \remark
+/// Fluent setters return a **reference** on lvalues (`&`) and a **copy** on
+/// rvalues (`&&`). `parser` behaves somewhat like a Python generator and
+/// tends to be used in range-based for-loops such as:
 ///
 ///     for (auto record : parser(f).filter_hook(filter)) { ... }
 ///
-/// but that is broken if `filter_hook` returns a reference (it only works if
-/// it returns by value).
-///
-/// `parser` is lightweight, so returning by value should have negligible
-/// performance impact.
+/// which would hold a dangling reference if the `&&` overloads returned a
+/// reference instead of a copy. `parser` is lightweight, so returning by value
+/// on temporaries has negligible performance impact.
 ///
 /// \see https://stackoverflow.com/q/10593686/3235496
 ///
@@ -776,17 +774,17 @@ inline parser::const_iterator parser::begin() const
 
   internal::rewind(*is_);
 
-  if (*is_)
+  if (!*is_)
+    return end();
+
+  if (dialect_.has_header == dialect::HAS_HEADER && skip_header_)
   {
-    auto it(const_iterator(is_, filter_hook_, dialect_));
-
-    if (dialect_.has_header == dialect::HAS_HEADER && skip_header_)
-      ++it;
-
-    return it;
+    // Consume the header before a filter can advance to a matching data row.
+    if (const_iterator(is_, nullptr, dialect_) == end())
+      return end();
   }
 
-  return end();
+  return const_iterator(is_, filter_hook_, dialect_);
 }
 
 ///
@@ -818,24 +816,22 @@ inline void parser::const_iterator::get_input()
         *this = const_iterator();
         return;
       }
-    while (internal::trim(line).empty());
+    while (internal::is_blank(line));
 
     value_ = parse_line(line);
   } while (filter_hook_ && !filter_hook_(value_));
 }
 
 ///
-/// This function parses a line of data by a delimiter.
+/// This function parses a line of data using `dialect_.delimiter`.
 ///
 /// \param[in] line line to be parsed
 /// \return         a vector where each element is a field of the CSV line
 ///
-/// If you pass in a comma as your delimiter it will parse out a
-/// Comma Separated Value (*CSV*) file. If you pass in a `\t` char it will
-/// parse out a tab delimited file (`.txt` or `.tsv`). CSV files often have
-/// commas in the actual data, but accounts for this by surrounding the data in
-/// quotes. This also means the quotes need to be parsed out, this function
-/// accounts for that as well.
+/// When `dialect_.delimiter` is `,` it parses a Comma Separated Value (*CSV*)
+/// line; when it is `\t` it parses a tab-delimited line (`.txt` or `.tsv`).
+/// CSV files often have delimiters inside the actual data and surround those
+/// fields in quotes; this function unquotes fields accordingly.
 ///
 /// \note
 /// If a quoted field is not terminated before the end of the line, the
@@ -863,8 +859,7 @@ inline parser::const_iterator::value_type parser::const_iterator::parse_line(
   {
     const auto c(line[pos]);
 
-    if (!inquotes && internal::trim(curstring).empty()
-        && c == quote)  // begin quote char
+    if (!inquotes && c == quote && internal::is_blank(curstring))
     {
       if (dialect_.quoting == dialect::KEEP_QUOTES)
         curstring.push_back(c);
@@ -916,18 +911,21 @@ inline parser::const_iterator::value_type parser::const_iterator::parse_line(
 }
 
 ///
-/// Pretty-print the leading portion of a CSV file.
+/// Extracts the leading portion of a CSV file.
 ///
 /// \param[in] is input stream containing CSV data
+/// \param[in] d  optional CSV dialect (sniffs when omitted)
 /// \param[in] n  number of data rows to extract
-/// \return       a vector whose first element is the header (if present;
-///               otherwise an empty row of the correct length), followed by up
-///               to `n` data rows that match the header's column count.
+/// \return       a vector whose first element is the header (if present and
+///               the stream is non-empty; otherwise a row of empty strings
+///               matching the first row's column count, or an empty row if the
+///               stream is empty), followed by up to `n` data rows matching
+///               that column count.
 ///
-/// If the CSV has a header, it appears in the first element of the returned
-/// vector (`.front()`); otherwise the element is resized to the same width as
-/// the first conforming data row. Subsequent elements are the first `n` rows
-/// whose column count equals that of the first data row.
+/// If the input stream is empty, `.front()` remains an empty row; otherwise,
+/// if the CSV has a header it appears in `.front()`, else `.front()` is
+/// resized to the width of the first parsed row. Subsequent elements are the
+/// first `n` data rows whose column count equals `ret.front().size()`.
 ///
 /// Resets the reading position of the input stream to the beginning before
 /// returning.
@@ -938,45 +936,29 @@ inline parser::const_iterator::value_type parser::const_iterator::parse_line(
   std::size_t n = 16)
 {
   parser p(is, d ? *d : sniffer(is, n));
-  const bool has_header(p.active_dialect().has_header == dialect::HAS_HEADER);
-
-  std::vector<parser::record_t> ret;
-
-  std::size_t expected_cols(0);
+  std::vector<parser::record_t> ret(1);
 
   auto it(p.begin());
-  if (has_header)
+  if (it != p.end())
   {
-    ret.push_back(*it);
-    expected_cols = ret.front().size();
-    ++it;
+    if (p.active_dialect().has_header == dialect::HAS_HEADER)
+    {
+      ret.front() = *it;
+      ++it;
+    }
+    else
+      ret.front().resize(it->size());
   }
-  else
-    // Placeholder row, we'll resize once we know the column count.
-    ret.emplace_back();
 
   while (it != p.end() && n)
   {
-    if (!expected_cols)
-      expected_cols = it->size();
-
-    if (it->size() == expected_cols)
+    if (it->size() == ret.front().size())
     {
       ret.push_back(*it);
       --n;
     }
 
     ++it;
-  }
-
-  // If there was no header, resize the placeholder to match data rows.
-  // If `n == 0`, we use the first data row only to determine the width.
-  if (!has_header)
-  {
-    if (ret.size() > 1)
-      ret.front().resize(ret[1].size());
-    else if (it != p.end() && it->size())
-      ret.front().resize(it->size());
   }
 
   internal::rewind(is);
